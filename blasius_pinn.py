@@ -6,31 +6,33 @@ from scipy.integrate import solve_ivp
 device = torch.device("cuda" if torch.cuda.is_available() else "xpu")
 print(f"Using device: {device}")
 
-# Ground truth
-def blasius_system(eta, y):
-    f, df, ddf = y
+class FourierEmbedding(nn.Module):
+    def __init__(self, in_features, out_features, scale):
+        super().__init__()
+        # Stores parameter but marks non-trainable
+        self.register_buffer('B', torch.randn(in_features, out_features) * scale)
 
-    return [df, ddf, -0.5 * f * ddf]
-
-# We found numerically that f^(2)(0) = 0.33206 approximately
-sol = solve_ivp(blasius_system, [0,10], [0,0,0.33206],
-                t_eval=np.linspace(0, 10, 200))
-gt_eta = torch.tensor(sol.t, dtype=torch.float32).view(-1, 1).to(device)
-gt_f_prime = torch.tensor(sol.y[1], dtype=torch.float32).view(-1, 1).to(device)
+    def forward(self, x):
+        x_proj = 2 * np.pi * x @ self.B
+        return torch.cat([torch.sin(x_proj), torch.cos(x_proj)], dim=-1)
 
 # PINN Architecture
 class BlasiusPINN(nn.Module):
-    def __init__(self):
+    def __init__(self, scale, m= 24):
         super().__init__()
+
+        self.embedding = FourierEmbedding(in_features=1, out_features=m, scale=scale)
+
         self.net = nn.Sequential(
-            nn.Linear(1, 48), nn.Tanh(),
+            nn.Linear(2*m, 48), nn.Tanh(),
             nn.Linear(48, 48), nn.Tanh(),
             nn.Linear(48, 48), nn.Tanh(),
             nn.Linear(48, 1)
         )
 
-    def forward(self, x):
-        return self.net(x)
+    def forward(self, eta):
+        inputs = self.embedding(eta)
+        return self.net(inputs)
 
 def get_gradients(model, eta):
     eta.requires_grad_(True)
@@ -42,73 +44,41 @@ def get_gradients(model, eta):
 
     return f, df, ddf, dddf
 
-def compute_ntk(model, x_points):
-    """
-    Computes the Neural Tangent Kernel of model output f(x) wrt parameters
-    """
-    model.eval()
-    N = x_points.shape[0]
-
-    jacobian = []
-
-    # iterate over each point to get the gradient of the output
-    for i in range(N):
-        model.zero_grad()
-        # forward pass on single point
-        out = model(x_points[i:i+1])
-        # Compute gradients of this output
-        out.backward()
-
-        # Flatten gradients into single vector
-        grads = [p.grad.view(-1) for p in model.parameters() if p.grad is not None]
-        grads = torch.cat(grads)
-
-        jacobian.append(grads.detach().cpu().numpy())
-
-    J = np.array(jacobian)
-    K = J @ J.T # NTK matrix
-
-    eigenvalues, _ = np.linalg.eig(K)
-
-    # Sort eigenvalues
-    eigenvalues = np.sort(eigenvalues)[::-1]
-
-    return K, eigenvalues
-
 if __name__ == "__main__":
-    model = BlasiusPINN().to(device)
-    optimiser = torch.optim.Adam(model.parameters(), lr=0.01)
-    collocation_points = torch.linspace(0, 10, 100).view(-1, 1).to(device)
+    # We will test a narrow, optimal, and overly wide kernel
+    sigmas = [0.1, 1.0, 4.0, 5.0, 5.5, 6.0, 6.5, 8.0, 10.0]
 
+    collocation_points = torch.linspace(0, 10, 100).view(-1, 1).to(device)
     eta_0 = torch.tensor([[0.0]], device=device)
     eta_inf = torch.tensor([[10.0]], device=device)
+    epochs = 10001
 
-    history = []
-    epochs = 10000
+    for sigma in sigmas:
+        print(f"\n--- Training RFF Model with sigma (scale) = {sigma} ---")
+        model = BlasiusPINN(scale=sigma).to(device)
+        optimiser = torch.optim.Adam(model.parameters(), lr=0.01)
+        history = []
 
-    for epoch in range(epochs+1):
-        optimiser.zero_grad()
+        for epoch in range(epochs):
+            optimiser.zero_grad()
 
-        # Physics loss (ODE Residual)
-        f, df, ddf, dddf = get_gradients(model, collocation_points)
-        loss_ode = torch.mean((2 * dddf + f * ddf)**2)
+            f, df, ddf, dddf = get_gradients(model, collocation_points)
+            loss_ode = torch.mean((2 * dddf + f * ddf) ** 2)
 
-        # Boundary condition loss
-        f0, df0, ddf0, _ = get_gradients(model, eta_0)
-        _, df_inf, _, _ = get_gradients(model, eta_inf)
+            f0, df0, ddf0, _ = get_gradients(model, eta_0)
+            _, df_inf, _, _ = get_gradients(model, eta_inf)
 
-        loss_bc = (f0**2) + (df0**2) + (df_inf - 1.0)**2
+            loss_bc = (f0 ** 2) + (df0 ** 2) + (df_inf - 1.0) ** 2
 
-        total_loss = loss_ode + 10.0 * loss_bc
-        total_loss.backward()
-        optimiser.step()
+            total_loss = loss_ode + 10.0 * loss_bc
+            total_loss.backward()
+            optimiser.step()
 
-        curr_wall_stress = ddf0.item()
-        history.append(curr_wall_stress)
+            curr_wall_stress = ddf0.item()
+            history.append(curr_wall_stress)
 
-        if epoch % 1000 == 0:
-            print(f"Epoch {epoch}: Loss = {total_loss.item():.6f}, f''(0) = {curr_wall_stress:.4f}")
+            if epoch % 2000 == 0:
+                print(f"Epoch {epoch}: Loss = {total_loss.item():.6f}, f''(0) = {curr_wall_stress:.4f}")
 
-    torch.save(model.state_dict(), "blasius_pinn_model.pth")
-    np.save("blasius_history.npy", np.array(history))
-    print("Model weights and training history successfully saved.")
+        torch.save(model.state_dict(), f"blasius_model_rff_sigma_{sigma}.pth")
+        np.save(f"blasius_history_rff_sigma_{sigma}.npy", np.array(history))
