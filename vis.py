@@ -1,8 +1,6 @@
-import torch
 import numpy as np
 import matplotlib.pyplot as plt
 from scipy.integrate import solve_ivp
-from blasius_pinn import BlasiusPINN, get_gradients, compute_ntk
 
 
 def load_ground_truth():
@@ -12,125 +10,86 @@ def load_ground_truth():
         f, df, ddf = y
         return [df, ddf, -0.5 * f * ddf]
 
+    # Evaluate at exactly 100 points to match your PINN collocation points
     sol = solve_ivp(blasius_system, [0, 10], [0, 0, 0.33206],
-                    t_eval=np.linspace(0, 10, 200))
+                    t_eval=np.linspace(0, 10, 100))
     return sol
 
 
-def plot_model_performance(history, sol, model):
-    """Plots the convergence history and the final velocity profile."""
-    # Generate PINN predictions
-    test_eta = torch.linspace(0, 10, 100).view(-1, 1).requires_grad_(True)
-    _, df_pred, _, _ = get_gradients(model, test_eta)
+def plot_model_performance(history, sol, u_pred):
+    """Plots the convergence history of the wall shear stress and final velocity profile."""
+    eta_plot = np.linspace(0, 10, 100)
 
-    eta_plot = test_eta.detach().numpy()
-    u_plot = df_pred.detach().numpy()
+    # In your training loop, history was saved every 1000 epochs
+    epochs = np.arange(len(history)) * 1000
 
-    plt.figure(figsize=(12, 5))
+    fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(12, 5))
 
     # Plot 1: Convergence of Wall Shear Stress
-    plt.subplot(1, 2, 1)
-    plt.plot(history, label="PINN f''(0) Prediction")
-    plt.axhline(0.332, color='r', linestyle='--', label="Ground Truth (0.332)")
-    plt.title("Convergence of Wall Shear Stress")
-    plt.xlabel("Epochs")
-    plt.ylabel("f''(0)")
-    plt.legend()
+    ax1.plot(epochs, history, 'b-', marker='o', label="PINN $f''(0)$ Prediction")
+    ax1.axhline(0.33206, color='r', linestyle='--', label="Ground Truth (0.33206)")
+    ax1.set_title("Convergence of Wall Shear Stress")
+    ax1.set_xlabel("Epochs")
+    ax1.set_ylabel("$f''(0)$")
+    ax1.grid(True, alpha=0.3)
+    ax1.legend()
 
     # Plot 2: Velocity Profile Comparison
-    plt.subplot(1, 2, 2)
-    plt.plot(sol.t, sol.y[1], 'r--', label="Ground Truth")
-    plt.plot(eta_plot, u_plot, 'b-', alpha=0.6, label="PINN")
-    plt.title("Velocity Profile Comparison")
-    plt.xlabel("eta")
-    plt.ylabel("u / U_inf")
-    plt.legend()
+    ax2.plot(sol.t, sol.y[1], 'r--', linewidth=2, label="Ground Truth")
+    ax2.plot(eta_plot, u_pred, 'b-', alpha=0.6, linewidth=3, label="SA-PINN")
+    ax2.set_title("Velocity Profile Comparison")
+    ax2.set_xlabel("$\eta$ (Distance from wall)")
+    ax2.set_ylabel("$f'(\eta)$ (Velocity)")
+    ax2.grid(True, alpha=0.3)
+    ax2.legend()
 
     plt.tight_layout()
     plt.show()
 
 
-def plot_ntk_spectrum(model):
-    """Calculates and plots the NTK eigenvalue spectrum."""
-    ntk_eta = torch.linspace(0, 10, 100).view(-1, 1)
-    _, eigenvalues = compute_ntk(model, ntk_eta)
+def plot_sa_weights_evolution(history_lambda):
+    """Plots the spatial evolution of the self-adaptive weights over epochs."""
+    eta_points = np.linspace(0, 10, 100)
 
-    plt.figure(figsize=(6, 5))
-    plt.semilogy(eigenvalues, 'k.-')
-    plt.title("NTK Eigenvalue Spectrum")
-    plt.xlabel("Index (i)")
-    plt.ylabel("Eigenvalue $\lambda_i$")
-    plt.grid(True, which="both", ls="--", alpha=0.5)
+    plt.figure(figsize=(8, 5))
 
-    plt.tight_layout()
-    plt.show()
+    # history_lambda contains snapshots every 1000 epochs.
+    # We select specific indices to show the progression without cluttering the plot.
+    indices_to_plot = [0, 2, 6, 10]
+    colors = ['#d3d3d3', '#add8e6', '#4169e1', '#00008b']  # Light to dark blue
 
+    for i, color in zip(indices_to_plot, colors):
+        if i < len(history_lambda):
+            epoch_num = i * 1000
+            plt.plot(eta_points, history_lambda[i], color=color, linewidth=2,
+                     label=f'Epoch {epoch_num}')
 
-def plot_fourier_error(model, sol):
-    """Calculates and plots the spatial error in the frequency domain."""
-    # Extract uniform grid from the ground truth
-    eta_uniform = sol.t
-    u_true = sol.y[1]  # Ground truth velocity profile (f')
-    N = len(eta_uniform)
-
-    # Generate PINN predictions on the exact same grid
-    eta_tensor = torch.tensor(eta_uniform, dtype=torch.float32).view(-1, 1).requires_grad_(True)
-    _, df_pred, _, _ = get_gradients(model, eta_tensor)
-    u_pred = df_pred.detach().numpy().flatten()
-
-    # Calculate the spatial error
-    spatial_error = np.abs(u_pred - u_true)
-
-    # Perform Fast Fourier Transform
-    # Apply a Hanning window function to prevent spectral leakage
-    # since boundary layer is not a perfectly periodic signal.
-    window = np.hanning(N)
-    fft_error = np.fft.rfft(spatial_error * window)
-
-    # Get the power spectrum (magnitude squared)
-    power_spectrum = np.abs(fft_error) ** 2
-
-    # Get the corresponding frequencies (wave numbers)
-    frequencies = np.fft.rfftfreq(N, d=(10.0 / N))
-
-    # Visualisation
-    plt.figure(figsize=(12, 5))
-
-    # Plot spatial error for context
-    plt.subplot(1, 2, 1)
-    plt.plot(eta_uniform, spatial_error, 'm-')
-    plt.title("Absolute Spatial Error")
-    plt.xlabel("$\eta$")
-    plt.ylabel("$|u_{pred} - u_{true}|$")
+    plt.title("Evolution of Spatial Attention Weights ($\lambda$)")
+    plt.xlabel("$\eta$ (Distance from wall)")
+    plt.ylabel("Weight Magnitude $\lambda(\eta)$")
     plt.grid(True, alpha=0.3)
-
-    # Plot Fourier error spectrum
-    plt.subplot(1, 2, 2)
-    # Discard the DC component (index 0) to better see the decay
-    plt.loglog(frequencies[1:], power_spectrum[1:], 'ko-')
-    plt.title("Fourier Error Spectrum")
-    plt.xlabel("Wave Number / Frequency")
-    plt.ylabel("Error Power Spectrum (Magnitude)")
-    plt.grid(True, which="both", ls="--", alpha=0.5)
-
+    plt.legend()
     plt.tight_layout()
     plt.show()
+
 
 def main():
+    # 1. Generate the exact Scipy solution
     sol = load_ground_truth()
 
-    # Load the trained model and history
-    model = BlasiusPINN()
-    model.load_state_dict(torch.load("blasius_pinn_model.pth", weights_only=True))
-    model.eval()
-    history = np.load("blasius_history.npy")
+    # 2. Load the saved numpy arrays from your training script
+    try:
+        history = np.load("sa_history.npy")
+        history_lambda = np.load("sa_history_lambda.npy")
+        u_pred = np.load("sa_final_velocity.npy")
+    except FileNotFoundError:
+        print("Error: Could not find the .npy files. Ensure train_sa() has run completely.")
+        return
 
-    # Generate Visualisations
-    plot_model_performance(history, sol, model)
-    plot_ntk_spectrum(model)
+    # 3. Generate Visualizations
+    plot_model_performance(history, sol, u_pred)
+    plot_sa_weights_evolution(history_lambda)
 
-    # Fourier error plot
-    plot_fourier_error(model, sol)
 
 if __name__ == "__main__":
     main()
