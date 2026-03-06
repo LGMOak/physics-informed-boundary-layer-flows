@@ -23,10 +23,12 @@ class BlasiusPINN(nn.Module):
     def __init__(self):
         super().__init__()
         self.net = nn.Sequential(
-            nn.Linear(1, 48), nn.Tanh(),
-            nn.Linear(48, 48), nn.Tanh(),
-            nn.Linear(48, 48), nn.Tanh(),
-            nn.Linear(48, 1)
+            nn.Linear(1, 64), nn.Tanh(),
+            nn.Linear(64, 64), nn.Tanh(),
+            nn.Linear(64, 64), nn.Tanh(),
+            nn.Linear(64, 64), nn.Tanh(),
+            nn.Linear(64, 64), nn.Tanh(),
+            nn.Linear(64, 1)
         )
 
     def forward(self, x):
