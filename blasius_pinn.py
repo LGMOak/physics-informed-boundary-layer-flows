@@ -5,6 +5,7 @@ from scipy.integrate import solve_ivp
 
 device = torch.device("cuda" if torch.cuda.is_available() else "xpu")
 print(f"Using device: {device}")
+torch.manual_seed(101)
 
 # Ground truth
 def blasius_system(eta, y):
@@ -79,7 +80,7 @@ def compute_ntk(model, x_points):
 
 if __name__ == "__main__":
     model = BlasiusPINN().to(device)
-    optimiser = torch.optim.Adam(model.parameters(), lr=0.01)
+    optimiser = torch.optim.Adam(model.parameters(), lr=0.001)
     collocation_points = torch.linspace(0, 10, 100).view(-1, 1).to(device)
 
     eta_0 = torch.tensor([[0.0]], device=device)
@@ -108,9 +109,9 @@ if __name__ == "__main__":
         curr_wall_stress = ddf0.item()
         history.append(curr_wall_stress)
 
-        if epoch % 1000 == 0:
+        if epoch % 100 == 0:
             print(f"Epoch {epoch}: Loss = {total_loss.item():.6f}, f''(0) = {curr_wall_stress:.4f}")
 
-    torch.save(model.state_dict(), "blasius_pinn_model.pth")
-    np.save("blasius_history.npy", np.array(history))
+    torch.save(model.state_dict(), "data/blasius_pinn_model.pth")
+    np.save("data/blasius_history.npy", np.array(history))
     print("Model weights and training history successfully saved.")

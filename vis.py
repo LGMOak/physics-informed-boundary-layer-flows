@@ -2,7 +2,7 @@ import torch
 import numpy as np
 import matplotlib.pyplot as plt
 from scipy.integrate import solve_ivp
-from blasius_pinn import BlasiusPINN, get_gradients, compute_ntk
+from blasius_pinn import BlasiusPINN, get_gradients, compute_ntk, device
 
 
 def load_ground_truth():
@@ -47,6 +47,7 @@ def plot_model_performance(history, sol, model):
     plt.legend()
 
     plt.tight_layout()
+    plt.savefig("figures/solution.png")
     plt.show()
 
 
@@ -63,6 +64,7 @@ def plot_ntk_spectrum(model):
     plt.grid(True, which="both", ls="--", alpha=0.5)
 
     plt.tight_layout()
+    plt.savefig("figures/ntk_eigenspectrum.png")
     plt.show()
 
 
@@ -114,6 +116,7 @@ def plot_fourier_error(model, sol):
     plt.grid(True, which="both", ls="--", alpha=0.5)
 
     plt.tight_layout()
+    plt.savefig("figures/fourier_error.png")
     plt.show()
 
 def main():
@@ -121,9 +124,9 @@ def main():
 
     # Load the trained model and history
     model = BlasiusPINN()
-    model.load_state_dict(torch.load("blasius_pinn_model.pth", weights_only=True))
+    model.load_state_dict(torch.load("data/blasius_pinn_model.pth", weights_only=True, map_location=device))
     model.eval()
-    history = np.load("blasius_history.npy")
+    history = np.load("data/blasius_history.npy")
 
     # Generate Visualisations
     plot_model_performance(history, sol, model)
