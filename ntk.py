@@ -4,7 +4,7 @@ import matplotlib.pyplot as plt
 import matplotlib.cm as cm
 from blasius_pinn import BlasiusPINN
 
-device = torch.device("xpu" if torch.cuda.is_available() else "cpu")
+device = torch.device("cuda" if torch.cuda.is_available() else "xpu")
 
 def compute_empirical_ntk(model, x_points):
     """Computes the empirical NTK by calculating the Jacobian J and K = J @ J.T"""
@@ -26,8 +26,7 @@ def compute_empirical_ntk(model, x_points):
 
 
 def main():
-    torch.manual_seed(99)
-    np.random.seed(99)
+    torch.manual_seed(101)
 
     # 2. Define the hyperparameter sweep and colormap
     sigmas = [0.1, 1.0, 5.0, 10.0, 50.0, 100.0]
@@ -55,7 +54,7 @@ def main():
     plt.legend()
     plt.tight_layout()
 
-    plt.savefig("epoch0_ntk_spectrum_rff.png", bbox_inches='tight')
+    plt.savefig("figures/epoch0_ntk_spectrum_rff.png", bbox_inches='tight')
     print("Saved plots successfully.")
 
     plt.show()

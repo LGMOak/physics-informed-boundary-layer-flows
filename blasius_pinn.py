@@ -18,16 +18,18 @@ class FourierEmbedding(nn.Module):
 
 # PINN Architecture
 class BlasiusPINN(nn.Module):
-    def __init__(self, scale, m= 24):
+    def __init__(self, scale, m=32):
         super().__init__()
 
         self.embedding = FourierEmbedding(in_features=1, out_features=m, scale=scale)
 
         self.net = nn.Sequential(
-            nn.Linear(2*m, 48), nn.Tanh(),
-            nn.Linear(48, 48), nn.Tanh(),
-            nn.Linear(48, 48), nn.Tanh(),
-            nn.Linear(48, 1)
+            nn.Linear(2*m, 64), nn.Tanh(),
+            nn.Linear(64, 64), nn.Tanh(),
+            nn.Linear(64, 64), nn.Tanh(),
+            nn.Linear(64, 64), nn.Tanh(),
+            nn.Linear(64, 64), nn.Tanh(),
+            nn.Linear(64, 1)
         )
 
     def forward(self, eta):
@@ -45,21 +47,21 @@ def get_gradients(model, eta):
     return f, df, ddf, dddf
 
 if __name__ == "__main__":
-    # We will test a narrow, optimal, and overly wide kernel
-    sigmas = [0.1, 1.0, 4.0, 5.0, 5.5, 6.0, 6.5, 8.0, 10.0]
+    sigmas = [0.1, 1.0, 5.0, 10.0, 50.0, 100.0]
 
     collocation_points = torch.linspace(0, 10, 100).view(-1, 1).to(device)
     eta_0 = torch.tensor([[0.0]], device=device)
     eta_inf = torch.tensor([[10.0]], device=device)
-    epochs = 10001
+    epochs = 10000
 
     for sigma in sigmas:
+        torch.manual_seed(101) # each trial gets same seed
         print(f"\n--- Training RFF Model with sigma (scale) = {sigma} ---")
         model = BlasiusPINN(scale=sigma).to(device)
-        optimiser = torch.optim.Adam(model.parameters(), lr=0.01)
+        optimiser = torch.optim.Adam(model.parameters(), lr=0.001)
         history = []
 
-        for epoch in range(epochs):
+        for epoch in range(epochs+1):
             optimiser.zero_grad()
 
             f, df, ddf, dddf = get_gradients(model, collocation_points)
@@ -77,8 +79,8 @@ if __name__ == "__main__":
             curr_wall_stress = ddf0.item()
             history.append(curr_wall_stress)
 
-            if epoch % 2000 == 0:
+            if epoch % 500 == 0:
                 print(f"Epoch {epoch}: Loss = {total_loss.item():.6f}, f''(0) = {curr_wall_stress:.4f}")
 
-        torch.save(model.state_dict(), f"blasius_model_rff_sigma_{sigma}.pth")
-        np.save(f"blasius_history_rff_sigma_{sigma}.npy", np.array(history))
+        torch.save(model.state_dict(), f"data/blasius_model_rff_sigma_{sigma}.pth")
+        np.save(f"data/blasius_history_rff_sigma_{sigma}.npy", np.array(history))

@@ -33,8 +33,8 @@ def compute_empirical_ntk(model, x_points):
 
 def main():
     sol = load_ground_truth()
-    sigmas = [4.0, 5.0, 5.5, 6.0]
-    colors = ['blue', 'orange', 'green', 'purple', 'black', 'red', 'cyan', 'yellow', 'pink']
+    sigmas = [0.1, 1.0, 5.0, 10.0, 50.0, 100.0]
+    colors = ['blue', 'red', 'green', 'orange', 'purple', 'black']
 
     plt.figure(figsize=(18, 5))
 
@@ -49,10 +49,10 @@ def main():
     for idx, sigma in enumerate(sigmas):
         print(f"Processing sigma = {sigma}...")
         model = BlasiusPINN(scale=sigma)
-        model.load_state_dict(torch.load(f"blasius_model_rff_sigma_{sigma}.pth", map_location="cpu", weights_only=True))
+        model.load_state_dict(torch.load(f"data/blasius_model_rff_sigma_{sigma}.pth", map_location="cpu", weights_only=True))
         model.eval()
 
-        history = np.load(f"blasius_history_rff_sigma_{sigma}.npy")
+        history = np.load(f"data/blasius_history_rff_sigma_{sigma}.npy")
 
         # 1. Plot History
         ax1.plot(history, color=colors[idx], alpha=0.7, label=f"$\sigma$ = {sigma}")
@@ -85,7 +85,7 @@ def main():
     ax3.legend()
 
     plt.tight_layout()
-    plt.savefig("extra_reduced_spectrum.png")
+    plt.savefig("figures/spectrum.png")
     plt.show()
 
 
