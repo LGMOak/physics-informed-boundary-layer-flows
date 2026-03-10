@@ -20,8 +20,8 @@ def plot_model_performance(history, sol, u_pred):
     """Plots the convergence history of the wall shear stress and final velocity profile."""
     eta_plot = np.linspace(0, 10, 100)
 
-    # In your training loop, history was saved every 1000 epochs
-    epochs = np.arange(len(history)) * 1000
+    # In your training loop, history was saved every epoch
+    epochs = np.arange(len(history))
 
     fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(12, 5))
 
@@ -72,6 +72,40 @@ def plot_sa_weights_evolution(history_lambda):
     plt.tight_layout()
     plt.show()
 
+def plot_ntk_dynamics():
+    """Plots the evolution of the NTK adaptive weight and the internal traces."""
+    try:
+        w_ntk = np.load("data/ntk_history_w.npy")
+        trace_uu = np.load("data/ntk_history_trace_uu.npy")
+        trace_rr = np.load("data/ntk_history_trace_rr.npy")
+    except FileNotFoundError:
+        print("Error: Could not find NTK .npy files.")
+        return
+
+    # In train_ntk, these were saved every 100 epochs
+    epochs_ntk = np.arange(len(w_ntk)) * 100
+
+    fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(12, 5))
+
+    # Plot 1: The w_ntk weight over time
+    ax1.plot(epochs_ntk, w_ntk, 'g-', linewidth=2)
+    ax1.set_title("NTK Adaptive Weight ($w_{ntk}$) Evolution")
+    ax1.set_xlabel("Epochs")
+    ax1.set_ylabel("$w_{ntk}$")
+    ax1.grid(True, alpha=0.3)
+
+    # Plot 2: Traces on a log scale (Crucial for seeing the imbalance)
+    ax2.semilogy(epochs_ntk, trace_uu, 'b-', label="Trace(UU) [Boundaries]")
+    ax2.semilogy(epochs_ntk, trace_rr, 'r-', label="Trace(RR) [ODE Physics]")
+    ax2.set_title("NTK Trace Magnitudes (Log Scale)")
+    ax2.set_xlabel("Epochs")
+    ax2.set_ylabel("Trace Magnitude")
+    ax2.legend()
+    ax2.grid(True, alpha=0.3)
+
+    plt.tight_layout()
+    plt.show()
+
 
 def main():
     # 1. Generate the exact Scipy solution
@@ -79,16 +113,18 @@ def main():
 
     # 2. Load the saved numpy arrays from your training script
     try:
-        history = np.load("sa_history.npy")
-        history_lambda = np.load("sa_history_lambda.npy")
-        u_pred = np.load("sa_final_velocity.npy")
+        history = np.load("data/sa_history.npy")
+        history_lambda = np.load("data/sa_history_lambda.npy")
+        u_pred = np.load("data/sa_final_velocity.npy")
     except FileNotFoundError:
         print("Error: Could not find the .npy files. Ensure train_sa() has run completely.")
         return
 
-    # 3. Generate Visualizations
+    # 3. Generate Visualisations
     plot_model_performance(history, sol, u_pred)
     plot_sa_weights_evolution(history_lambda)
+
+    plot_ntk_dynamics()
 
 
 if __name__ == "__main__":
