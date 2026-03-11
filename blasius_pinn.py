@@ -33,7 +33,7 @@ class BlasiusPINN(nn.Module):
         )
 
     def forward(self, x):
-        return self.net(x)
+        return x**2 * self.net(x)
 
 def get_gradients(model, eta):
     eta.requires_grad_(True)
@@ -45,49 +45,17 @@ def get_gradients(model, eta):
 
     return f, df, ddf, dddf
 
-def compute_ntk(model, x_points):
-    """
-    Computes the Neural Tangent Kernel of model output f(x) wrt parameters
-    """
-    model.eval()
-    N = x_points.shape[0]
-
-    jacobian = []
-
-    # iterate over each point to get the gradient of the output
-    for i in range(N):
-        model.zero_grad()
-        # forward pass on single point
-        out = model(x_points[i:i+1])
-        # Compute gradients of this output
-        out.backward()
-
-        # Flatten gradients into single vector
-        grads = [p.grad.view(-1) for p in model.parameters() if p.grad is not None]
-        grads = torch.cat(grads)
-
-        jacobian.append(grads.detach().cpu().numpy())
-
-    J = np.array(jacobian)
-    K = J @ J.T # NTK matrix
-
-    eigenvalues, _ = np.linalg.eig(K)
-
-    # Sort eigenvalues
-    eigenvalues = np.sort(eigenvalues)[::-1]
-
-    return K, eigenvalues
-
 if __name__ == "__main__":
     model = BlasiusPINN().to(device)
     optimiser = torch.optim.Adam(model.parameters(), lr=0.001)
+    scheduler = torch.optim.lr_scheduler.ExponentialLR(optimiser, gamma=0.999)
     collocation_points = torch.linspace(0, 10, 100).view(-1, 1).to(device)
 
     eta_0 = torch.tensor([[0.0]], device=device)
     eta_inf = torch.tensor([[10.0]], device=device)
 
     history = []
-    epochs = 10000
+    epochs = 1000
 
     for epoch in range(epochs+1):
         optimiser.zero_grad()
@@ -100,16 +68,17 @@ if __name__ == "__main__":
         f0, df0, ddf0, _ = get_gradients(model, eta_0)
         _, df_inf, _, _ = get_gradients(model, eta_inf)
 
-        loss_bc = (f0**2) + (df0**2) + (df_inf - 1.0)**2
+        loss_bc = (df_inf - 1.0)**2
 
-        total_loss = loss_ode + 10.0 * loss_bc
+        total_loss = loss_ode + loss_bc
         total_loss.backward()
         optimiser.step()
+        scheduler.step()
 
         curr_wall_stress = ddf0.item()
         history.append(curr_wall_stress)
 
-        if epoch % 100 == 0:
+        if epoch % 10 == 0:
             print(f"Epoch {epoch}: Loss = {total_loss.item():.6f}, f''(0) = {curr_wall_stress:.4f}")
 
     torch.save(model.state_dict(), "data/blasius_pinn_model.pth")
