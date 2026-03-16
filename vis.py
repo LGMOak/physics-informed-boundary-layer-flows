@@ -72,7 +72,7 @@ def main():
 
     plt.tight_layout()
     plt.savefig("figures/ansatz_solution.png")
-    print("Saved visualization to figures/ansatz_solution.png")
+    print("Saved visualisation to figures/ansatz_solution.png")
     plt.show()
 
 
