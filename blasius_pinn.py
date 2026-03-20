@@ -59,6 +59,7 @@ if __name__ == "__main__":
         print(f"\n--- Training RFF Model with sigma (scale) = {sigma} ---")
         model = BlasiusPINN(scale=sigma).to(device)
         optimiser = torch.optim.Adam(model.parameters(), lr=0.001)
+        scheduler = torch.optim.lr_scheduler.ExponentialLR(optimiser, gamma=0.999)
         history = []
 
         for epoch in range(epochs+1):
@@ -75,6 +76,7 @@ if __name__ == "__main__":
             total_loss = loss_ode + 10.0 * loss_bc
             total_loss.backward()
             optimiser.step()
+            scheduler.step()
 
             curr_wall_stress = ddf0.item()
             history.append(curr_wall_stress)
