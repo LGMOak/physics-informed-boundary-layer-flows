@@ -81,6 +81,7 @@ def compute_ntk(model, x_points):
 if __name__ == "__main__":
     model = BlasiusPINN().to(device)
     optimiser = torch.optim.Adam(model.parameters(), lr=0.001)
+    scheduler = torch.optim.lr_scheduler.ExponentialLR(optimiser, gamma=0.999)
     collocation_points = torch.linspace(0, 10, 100).view(-1, 1).to(device)
 
     eta_0 = torch.tensor([[0.0]], device=device)
@@ -105,6 +106,7 @@ if __name__ == "__main__":
         total_loss = loss_ode + 10.0 * loss_bc
         total_loss.backward()
         optimiser.step()
+        scheduler.step()
 
         curr_wall_stress = ddf0.item()
         history.append(curr_wall_stress)
