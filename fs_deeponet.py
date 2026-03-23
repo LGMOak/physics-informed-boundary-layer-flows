@@ -42,56 +42,79 @@ class DeepONet(nn.Module):
         return output
 
 def train():
-    device = torch.device(
-        "cuda" if torch.cuda.is_available() else "xpu" if torch.xpu.is_available() else "cpu")
+    device = torch.device("cuda" if torch.cuda.is_available() else "xpu" if torch.xpu.is_available() else "cpu")
     print(f"Training on device: {device}")
-
-    beta_inputs = []
-    eta_inputs = []
-    u_targets = []
-    loss_history = []
-
-    beta_train = np.linspace(-0.15, 1.0, 50)
-    train_data = generate_fs_data(beta_train)
-
-    for data in train_data:
-        b_val = data['beta']
-        for e_val, u_val in zip(data['eta'], data['u']):
-            beta_inputs.append([b_val])
-            eta_inputs.append([e_val])
-            u_targets.append([u_val])
-
-    tensor_beta = torch.tensor(beta_inputs, dtype=torch.float32).to(device)
-    tensor_eta = torch.tensor(eta_inputs, dtype=torch.float32).to(device)
-    tensor_u = torch.tensor(u_targets, dtype=torch.float32).to(device)
 
     model = DeepONet().to(device)
     optimiser = torch.optim.Adam(model.parameters(), lr=1e-3)
-    scheduler = torch.optim.lr_scheduler.ReduceLROnPlateau(optimiser, mode='min', factor=0.5, patience=500)
-    criterion = nn.MSELoss()
+    scheduler = torch.optim.lr_scheduler.ExponentialLR(optimiser, gamma=0.999)
+
+    # generate collocation points
+    beta_vals = np.linspace(-0.15, 4/3, 75)
+    eta_vals = np.linspace(0, 10.0, 100)
+
+    B, E = np.meshgrid(beta_vals, eta_vals)
+    tensor_beta = torch.tensor(B.flatten()[:, None], dtype=torch.float32).to(device)
+    tensor_eta_coloc = torch.tensor(E.flatten()[:, None], dtype=torch.float32, requires_grad=True).to(device)
+
+    # Boundary points
+    # for each beta we need a point at eta=0 and eta=10
+    tensor_beta_bc = torch.tensor(beta_vals[:, None], dtype=torch.float32).to(device)
+    tensor_eta_wall = torch.zeros_like(tensor_beta_bc, requires_grad=True).to(device)
+    tensor_eta_inf = torch.full_like(tensor_beta_bc, 10.0, requires_grad=True).to(device)
+
+    loss_history_total, loss_history_pde, loss_history_bc = [], [], []
 
     epochs = 10000
     for epoch in range(epochs+1):
         optimiser.zero_grad()
 
-        predictions = model(tensor_beta, tensor_eta)
+        f_pred = model(tensor_beta, tensor_eta_coloc)
 
-        loss = criterion(predictions, tensor_u)
-        loss_history.append(loss.item())
+        # autograd derivatives
+        df = torch.autograd.grad(f_pred, tensor_eta_coloc, grad_outputs=torch.ones_like(f_pred), create_graph=True)[0]
+        ddf = torch.autograd.grad(df, tensor_eta_coloc, grad_outputs=torch.ones_like(df), create_graph=True)[0]
+        dddf = torch.autograd.grad(ddf, tensor_eta_coloc, grad_outputs=torch.ones_like(ddf), create_graph=True)[0]
+
+        # physics residual
+        pde_residual = dddf + f_pred * ddf + tensor_beta * (1.0 - df**2)
+        loss_pde = torch.mean(pde_residual**2)
+
+        # Boundary conditions
+        # Wall (eta=0): f=0, f'=0
+        f_wall = model(tensor_beta_bc, tensor_eta_wall)
+        f_eta_wall = torch.autograd.grad(f_wall, tensor_eta_wall,
+                                         grad_outputs=torch.ones_like(f_wall), create_graph=True)[0]
+        loss_bc_wall = torch.mean(f_wall ** 2) + torch.mean(f_eta_wall ** 2)
+
+        # freestream infinity (eta = 10): f' = 1
+        f_inf = model(tensor_beta_bc, tensor_eta_inf)
+        f_eta_inf = torch.autograd.grad(f_inf, tensor_eta_inf, grad_outputs=torch.ones_like(f_inf), create_graph=True)[
+            0]
+        loss_bc_inf = torch.mean((f_eta_inf - 1.0) ** 2)
+
+        loss_bc = loss_bc_wall + loss_bc_inf
+        loss = loss_pde + 10.0*loss_bc
+
+        loss_history_total.append(loss.item())
+        loss_history_pde.append(loss_pde.item())
+        loss_history_bc.append(loss_bc.item())
 
         loss.backward()
         optimiser.step()
-        scheduler.step(loss)
+        scheduler.step()
 
         if epoch % 500 == 0:
-            print(f"Epoch {epoch} | Loss: {loss.item():.6f}")
+            print(f"Epoch {epoch} | Total: {loss.item():.6f} | PDE: {loss_pde.item():.6f} | BC: {loss_bc.item():.6f}")
 
-    model_save_path = 'data/vanilla_deeponet.pth'
-    torch.save(model.state_dict(), model_save_path)
-    print(f"Model weights saved to {model_save_path}")
+    torch.save(model.state_dict(), 'data/vanilla_pi_deeponet.pth')
+    print("Model saved to data/vanilla_pi_deeponet.pth")
 
-    np.save('data/loss_history.npy', loss_history)
-    print("Loss history saved to data/loss_history.npy")
+    # 2. Save Loss Histories
+    np.save('data/pi_loss_history_total.npy', loss_history_total)
+    np.save('data/pi_loss_history_pde.npy', loss_history_pde)
+    np.save('data/pi_loss_history_bc.npy', loss_history_bc)
+    print("Loss histories saved.")
 
 if __name__ == '__main__':
     train()
