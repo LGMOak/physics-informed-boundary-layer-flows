@@ -1,35 +1,26 @@
 import torch
 import torch.nn as nn
 import numpy as np
-from fs_numerical import generate_fs_data
+import os, time, csv
 
 class DeepONet(nn.Module):
     """
     Data-driven supervised learning
     """
-    def __init__(self, branch_dim=1, trunk_dim=1, hidden_dim=64, p_dim=40):
+    def __init__(self, branch_layers, branch_width, trunk_layers, trunk_width, p_dim):
         super().__init__()
 
-        # Branch Network: Process Beta parameter
-        self.branch = nn.Sequential(
-            nn.Linear(branch_dim, hidden_dim), nn.Tanh(),
-            nn.Linear(hidden_dim, hidden_dim), nn.Tanh(),
-            nn.Linear(hidden_dim, hidden_dim), nn.Tanh(),
-            nn.Linear(hidden_dim, hidden_dim), nn.Tanh(),
-            nn.Linear(hidden_dim, hidden_dim), nn.Tanh(),
-            nn.Linear(hidden_dim, p_dim)
-        )
+        def mlp(input_dim, hidden_layers, hidden_dim, output_dim):
+            layers = [nn.Linear(input_dim, hidden_dim), nn.Tanh()]
+            for _ in range(hidden_layers - 2):
+                layers.extend([nn.Linear(hidden_dim, hidden_dim), nn.Tanh()])
+            if hidden_layers > 1:
+                layers.append(nn.Linear(hidden_dim, output_dim))
 
-        # Trunk network: Process spatial domain Eta
-        self.trunk = nn.Sequential(
-            nn.Linear(trunk_dim, hidden_dim), nn.Tanh(),
-            nn.Linear(hidden_dim, hidden_dim), nn.Tanh(),
-            nn.Linear(hidden_dim, hidden_dim), nn.Tanh(),
-            nn.Linear(hidden_dim, hidden_dim), nn.Tanh(),
-            nn.Linear(hidden_dim, hidden_dim), nn.Tanh(),
-            nn.Linear(hidden_dim, p_dim)
-        )
+            return nn.Sequential(*layers)
 
+        self.branch = mlp(1, branch_layers, branch_width, p_dim)
+        self.trunk = mlp(1, trunk_layers, trunk_width, p_dim)
         # bias
         self.bias = nn.Parameter(torch.zeros(1))
 
@@ -41,11 +32,13 @@ class DeepONet(nn.Module):
         output = torch.sum(b * t, dim=1, keepdim=True) + self.bias
         return (y_trunk ** 2) * output
 
-def train():
-    device = torch.device("cuda" if torch.cuda.is_available() else "xpu" if torch.xpu.is_available() else "cpu")
-    print(f"Training on device: {device}")
+def train(config, device):
+    model = DeepONet(
+        branch_layers=config['b_layers'], branch_width=config['b_width'],
+        trunk_layers=config['t_layers'], trunk_width=config['t_width'],
+        p_dim=config['p_dim']
+    ).to(device)
 
-    model = DeepONet().to(device)
     optimiser = torch.optim.Adam(model.parameters(), lr=1e-3)
     scheduler = torch.optim.lr_scheduler.ExponentialLR(optimiser, gamma=0.999)
 
@@ -60,12 +53,12 @@ def train():
     # Boundary points
     # for each beta we need a point at eta=0 and eta=10
     tensor_beta_bc = torch.tensor(beta_vals[:, None], dtype=torch.float32).to(device)
-    tensor_eta_wall = torch.zeros_like(tensor_beta_bc, requires_grad=True).to(device)
     tensor_eta_inf = torch.full_like(tensor_beta_bc, 10.0, requires_grad=True).to(device)
 
     loss_history_total, loss_history_pde, loss_history_bc = [], [], []
 
     epochs = 10000
+    start_time = time.time()
     for epoch in range(epochs+1):
         optimiser.zero_grad()
 
@@ -99,14 +92,62 @@ def train():
         if epoch % 500 == 0:
             print(f"Epoch {epoch} | Total: {loss.item():.6f} | PDE: {loss_pde.item():.6f} | BC: {loss_bc.item():.6f}")
 
-    torch.save(model.state_dict(), 'data/pi_deeponet_ansatz.pth')
-    print("Model saved to data/pi_deeponet_ansatz.pth")
+    compute_time = time.time() - start_time
+    save_dir = "experiments"
+    os.makedirs(save_dir, exist_ok=True)
 
-    # 2. Save Loss Histories
-    np.save('data/pi_loss_history_total.npy', loss_history_total)
-    np.save('data/pi_loss_history_pde.npy', loss_history_pde)
-    np.save('data/pi_loss_history_bc.npy', loss_history_bc)
-    print("Loss histories saved.")
+    torch.save(model.state_dict(), f"{save_dir}/{config['run_name']}_model.pth")
+    np.save(f"{save_dir}/{config['run_name']}_loss.npy", loss_history_total)
+
+    return {
+        "final_total_loss": loss.item(),
+        "final_pde_loss": loss_pde.item(),
+        "final_bc_loss": loss_bc.item(),
+        "compute_time_sec": round(compute_time, 2)
+    }
+
+
+def main():
+    device = torch.device("cuda" if torch.cuda.is_available() else "xpu" if torch.xpu.is_available() else "cpu")
+    print(f"HPC Node utilizing device: {device}")
+
+    experiments = [
+        # Goal 1: Symmetric vs Asymmetric (Baseline tests)
+        {"run_name": "sym_b6x64_t6x64_p40", "b_layers": 6, "b_width": 64, "t_layers": 6, "t_width": 64, "p_dim": 40},
+        {"run_name": "asym_b2x32_t6x128_p40", "b_layers": 2, "b_width": 32, "t_layers": 6, "t_width": 128, "p_dim": 40},
+        {"run_name": "asym_b2x32_t8x128_p40", "b_layers": 2, "b_width": 32, "t_layers": 8, "t_width": 128, "p_dim": 40},
+        # Push the Trunk even harder
+
+        # Goal 2: Justifying p_dim (Using your best asymmetric guess)
+        {"run_name": "asym_b2x32_t6x128_p10", "b_layers": 2, "b_width": 32, "t_layers": 6, "t_width": 128, "p_dim": 10},
+        # Under-parameterized latent space
+        {"run_name": "asym_b2x32_t6x128_p100", "b_layers": 2, "b_width": 32, "t_layers": 6, "t_width": 128,
+         "p_dim": 100}  # Over-parameterized latent space
+    ]
+
+    # Initialize the Master CSV Log
+    csv_filename = "experiment_log.csv"
+    file_exists = os.path.isfile(csv_filename)
+
+    with open(csv_filename, mode='a', newline='') as csvfile:
+        fieldnames = ['run_name', 'b_layers', 'b_width', 't_layers', 't_width', 'p_dim', 'final_total_loss',
+                      'final_pde_loss', 'compute_time_sec']
+        writer = csv.DictWriter(csvfile, fieldnames=fieldnames)
+
+        if not file_exists:
+            writer.writeheader()
+
+        # Run the loop
+        for config in experiments:
+            metrics = train(config, device)
+
+            # Merge config and metrics to save to CSV
+            row_data = {**config, **metrics}
+            writer.writerow(row_data)
+            csvfile.flush()  # Ensure it writes to disk immediately in case the HPC job gets killed
+
+    print("\nAll experiments completed successfully. Check experiment_log.csv.")
+
 
 if __name__ == '__main__':
-    train()
+    main()
