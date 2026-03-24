@@ -56,7 +56,7 @@ def plot_loss_history(loss_total, loss_pde, loss_bc):
     plt.grid(True, which="both", ls="--", color='gray')
     plt.legend()
     plt.tight_layout()
-    plt.savefig('figures/pi_loss_history.png', dpi=300)
+    plt.savefig('figures/bestpi_loss_history.png', dpi=300)
     plt.close()
 
 
@@ -71,6 +71,8 @@ def plot_velocity_profiles(model):
     extreme_colors = ['red', 'green', 'blue', 'black']
     extreme_labels = ['Separation ($\\beta=-0.15$)', 'Blasius ($\\beta=0.0$)', 'Stagnation ($\\beta=1.0$)',
                       'Backwards ($\\beta=1.333$)']
+    print_labels_ext = ['Separation (beta=-0.15)', 'Blasius (beta=0.0)', 'Stagnation (beta=1.0)',
+                        'Convergent (beta=1.333)']
 
     for i, data in enumerate(extreme_data):
         beta_val = data['beta']
@@ -83,6 +85,9 @@ def plot_velocity_profiles(model):
         f_pred = model(b_tensor, e_tensor)
         u_pred_tensor = torch.autograd.grad(f_pred, e_tensor, grad_outputs=torch.ones_like(f_pred))[0]
         u_pred = u_pred_tensor.detach().numpy().flatten()
+
+        mse_error = np.mean((u_exact - u_pred) ** 2)
+        print(f"  {print_labels_ext[i]:<28} | MSE: {mse_error:.4e}")
 
         plt.plot(eta_exact, u_exact, color=extreme_colors[i], linestyle='-', linewidth=2,
                  label=f'Exact: {extreme_labels[i]}')
@@ -102,6 +107,7 @@ def plot_velocity_profiles(model):
     wedge_betas = [0.333, 0.5, 0.75]
     wedge_data = generate_fs_data(wedge_betas)
     wedge_colors = ['purple', 'orange', 'blue']
+    print_labels_wed = ['30° Wedge (beta=0.333)', '45° Wedge (beta=0.5)', '67.5° Wedge (beta=0.75)']
     wedge_labels = ['30° Wedge ($\\beta=0.333$)', '45° Wedge ($\\beta=0.5$)', '67.5° Wedge ($\\beta=0.8$)']
 
     for i, data in enumerate(wedge_data):
@@ -116,6 +122,9 @@ def plot_velocity_profiles(model):
         u_pred_tensor = torch.autograd.grad(f_pred, e_tensor, grad_outputs=torch.ones_like(f_pred))[0]
         u_pred = u_pred_tensor.detach().numpy().flatten()
 
+        mse_error = np.mean((u_exact - u_pred) ** 2)
+        print(f"  {print_labels_wed[i]:<28} | MSE: {mse_error:.4e}")
+
         plt.plot(eta_exact, u_exact, color=wedge_colors[i], linestyle='-', linewidth=2,
                  label=f'Exact: {wedge_labels[i]}')
         plt.plot(eta_exact, u_pred, color=wedge_colors[i], linestyle='--', linewidth=2,
@@ -129,7 +138,7 @@ def plot_velocity_profiles(model):
     plt.legend(handles[::2], labels[::2], loc='lower right')
 
     plt.tight_layout()
-    plt.savefig('figures/pi_velocity_profiles.png', dpi=300)
+    plt.savefig('figures/bestpi_velocity_profiles.png', dpi=300)
     plt.close()
 
 
@@ -151,7 +160,7 @@ def plot_ntk_spectrum(model):
     plt.grid(True, which="both", ls="--", color='gray')
     plt.legend()
     plt.tight_layout()
-    plt.savefig('figures/pi_ntk_spectrum.png', dpi=300)
+    plt.savefig('figures/bestpi_ntk_spectrum.png', dpi=300)
     plt.close()
 
 
@@ -160,12 +169,12 @@ def main():
 
     # 1. Initialize architecture and load weights
     model = DeepONet()
-    model.load_state_dict(torch.load('data/pi_deeponet_ansatz.pth', map_location='cpu', weights_only=True))
+    model.load_state_dict(torch.load('data/pi_deeponet_best.pth', map_location='cpu', weights_only=True))
 
     # 2. Load the loss histories
-    loss_total = np.load('data/pi_loss_history_total.npy')
-    loss_pde = np.load('data/pi_loss_history_pde.npy')
-    loss_bc = np.load('data/pi_loss_history_bc.npy')
+    loss_total = np.load('data/bestpi_loss_history_total.npy')
+    loss_pde = np.load('data/bestpi_loss_history_pde.npy')
+    loss_bc = np.load('data/bestpi_loss_history_bc.npy')
 
     # 3. Generate Visualizations
     print("Generating loss history...")

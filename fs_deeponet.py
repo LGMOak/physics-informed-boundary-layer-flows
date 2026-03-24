@@ -4,30 +4,26 @@ import numpy as np
 from fs_numerical import generate_fs_data
 
 class DeepONet(nn.Module):
-    """
-    Data-driven supervised learning
-    """
-    def __init__(self, branch_dim=1, trunk_dim=1, hidden_dim=64, p_dim=40):
+    def __init__(self, branch_dim=32, trunk_dim=128, p_dim=40):
         super().__init__()
 
         # Branch Network: Process Beta parameter
+        # small network
         self.branch = nn.Sequential(
-            nn.Linear(branch_dim, hidden_dim), nn.Tanh(),
-            nn.Linear(hidden_dim, hidden_dim), nn.Tanh(),
-            nn.Linear(hidden_dim, hidden_dim), nn.Tanh(),
-            nn.Linear(hidden_dim, hidden_dim), nn.Tanh(),
-            nn.Linear(hidden_dim, hidden_dim), nn.Tanh(),
-            nn.Linear(hidden_dim, p_dim)
+            nn.Linear(1, branch_dim), nn.Tanh(),
+            nn.Linear(branch_dim, branch_dim), nn.Tanh(),
+            nn.Linear(branch_dim, p_dim), nn.Tanh(),
         )
 
         # Trunk network: Process spatial domain Eta
         self.trunk = nn.Sequential(
-            nn.Linear(trunk_dim, hidden_dim), nn.Tanh(),
-            nn.Linear(hidden_dim, hidden_dim), nn.Tanh(),
-            nn.Linear(hidden_dim, hidden_dim), nn.Tanh(),
-            nn.Linear(hidden_dim, hidden_dim), nn.Tanh(),
-            nn.Linear(hidden_dim, hidden_dim), nn.Tanh(),
-            nn.Linear(hidden_dim, p_dim)
+            nn.Linear(1, trunk_dim), nn.Tanh(),
+            nn.Linear(trunk_dim, trunk_dim), nn.Tanh(),
+            nn.Linear(trunk_dim, trunk_dim), nn.Tanh(),
+            nn.Linear(trunk_dim, trunk_dim), nn.Tanh(),
+            nn.Linear(trunk_dim, trunk_dim), nn.Tanh(),
+            nn.Linear(trunk_dim, trunk_dim), nn.Tanh(),
+            nn.Linear(trunk_dim, p_dim)
         )
 
         # bias
@@ -99,13 +95,13 @@ def train():
         if epoch % 500 == 0:
             print(f"Epoch {epoch} | Total: {loss.item():.6f} | PDE: {loss_pde.item():.6f} | BC: {loss_bc.item():.6f}")
 
-    torch.save(model.state_dict(), 'data/pi_deeponet_ansatz.pth')
-    print("Model saved to data/pi_deeponet_ansatz.pth")
+    torch.save(model.state_dict(), 'data/pi_deeponet_best.pth')
+    print("Model saved to data/pi_deeponet_best.pth")
 
     # 2. Save Loss Histories
-    np.save('data/pi_loss_history_total.npy', loss_history_total)
-    np.save('data/pi_loss_history_pde.npy', loss_history_pde)
-    np.save('data/pi_loss_history_bc.npy', loss_history_bc)
+    np.save('data/bestpi_loss_history_total.npy', loss_history_total)
+    np.save('data/bestpi_loss_history_pde.npy', loss_history_pde)
+    np.save('data/bestpi_loss_history_bc.npy', loss_history_bc)
     print("Loss histories saved.")
 
 if __name__ == '__main__':
