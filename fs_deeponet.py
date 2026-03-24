@@ -112,26 +112,24 @@ def main():
     print(f"HPC Node utilizing device: {device}")
 
     experiments = [
-        # Goal 1: Symmetric vs Asymmetric (Baseline tests)
+        # Symmetric vs Asymmetric networks
         {"run_name": "sym_b6x64_t6x64_p40", "b_layers": 6, "b_width": 64, "t_layers": 6, "t_width": 64, "p_dim": 40},
         {"run_name": "asym_b2x32_t6x128_p40", "b_layers": 2, "b_width": 32, "t_layers": 6, "t_width": 128, "p_dim": 40},
         {"run_name": "asym_b2x32_t8x128_p40", "b_layers": 2, "b_width": 32, "t_layers": 8, "t_width": 128, "p_dim": 40},
-        # Push the Trunk even harder
 
-        # Goal 2: Justifying p_dim (Using your best asymmetric guess)
+        # analysis of p_dim values
         {"run_name": "asym_b2x32_t6x128_p10", "b_layers": 2, "b_width": 32, "t_layers": 6, "t_width": 128, "p_dim": 10},
-        # Under-parameterized latent space
         {"run_name": "asym_b2x32_t6x128_p100", "b_layers": 2, "b_width": 32, "t_layers": 6, "t_width": 128,
-         "p_dim": 100}  # Over-parameterized latent space
+         "p_dim": 100}
     ]
 
-    # Initialize the Master CSV Log
+    # Initialise csv
     csv_filename = "experiment_log.csv"
     file_exists = os.path.isfile(csv_filename)
 
     with open(csv_filename, mode='a', newline='') as csvfile:
         fieldnames = ['run_name', 'b_layers', 'b_width', 't_layers', 't_width', 'p_dim', 'final_total_loss',
-                      'final_pde_loss', 'compute_time_sec']
+                      'final_pde_loss','final_bc_loss', 'compute_time_sec']
         writer = csv.DictWriter(csvfile, fieldnames=fieldnames)
 
         if not file_exists:
