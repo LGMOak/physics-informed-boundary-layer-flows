@@ -4,9 +4,6 @@ import numpy as np
 import os, time, csv
 
 class DeepONet(nn.Module):
-    """
-    Data-driven supervised learning
-    """
     def __init__(self, branch_layers, branch_width, trunk_layers, trunk_width, p_dim):
         super().__init__()
 
