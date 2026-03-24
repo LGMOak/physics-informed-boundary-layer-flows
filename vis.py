@@ -160,7 +160,7 @@ def main():
 
     # 1. Initialize architecture and load weights
     model = DeepONet()
-    model.load_state_dict(torch.load('data/vanilla_pi_deeponet.pth', map_location='cpu', weights_only=True))
+    model.load_state_dict(torch.load('data/pi_deeponet_ansatz.pth', map_location='cpu', weights_only=True))
 
     # 2. Load the loss histories
     loss_total = np.load('data/pi_loss_history_total.npy')

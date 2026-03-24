@@ -39,7 +39,7 @@ class DeepONet(nn.Module):
 
         # Dot product over latent dimension
         output = torch.sum(b * t, dim=1, keepdim=True) + self.bias
-        return output
+        return (y_trunk ** 2) * output
 
 def train():
     device = torch.device("cuda" if torch.cuda.is_available() else "xpu" if torch.xpu.is_available() else "cpu")
@@ -80,21 +80,13 @@ def train():
         pde_residual = dddf + f_pred * ddf + tensor_beta * (1.0 - df**2)
         loss_pde = torch.mean(pde_residual**2)
 
-        # Boundary conditions
-        # Wall (eta=0): f=0, f'=0
-        f_wall = model(tensor_beta_bc, tensor_eta_wall)
-        f_eta_wall = torch.autograd.grad(f_wall, tensor_eta_wall,
-                                         grad_outputs=torch.ones_like(f_wall), create_graph=True)[0]
-        loss_bc_wall = torch.mean(f_wall ** 2) + torch.mean(f_eta_wall ** 2)
-
-        # freestream infinity (eta = 10): f' = 1
+        # freestream infinity BC only (eta = 10): f' = 1
         f_inf = model(tensor_beta_bc, tensor_eta_inf)
         f_eta_inf = torch.autograd.grad(f_inf, tensor_eta_inf, grad_outputs=torch.ones_like(f_inf), create_graph=True)[
             0]
-        loss_bc_inf = torch.mean((f_eta_inf - 1.0) ** 2)
+        loss_bc = torch.mean((f_eta_inf - 1.0) ** 2)
 
-        loss_bc = loss_bc_wall + loss_bc_inf
-        loss = loss_pde + 10.0*loss_bc
+        loss = loss_pde + loss_bc
 
         loss_history_total.append(loss.item())
         loss_history_pde.append(loss_pde.item())
@@ -107,8 +99,8 @@ def train():
         if epoch % 500 == 0:
             print(f"Epoch {epoch} | Total: {loss.item():.6f} | PDE: {loss_pde.item():.6f} | BC: {loss_bc.item():.6f}")
 
-    torch.save(model.state_dict(), 'data/vanilla_pi_deeponet.pth')
-    print("Model saved to data/vanilla_pi_deeponet.pth")
+    torch.save(model.state_dict(), 'data/pi_deeponet_ansatz.pth')
+    print("Model saved to data/pi_deeponet_ansatz.pth")
 
     # 2. Save Loss Histories
     np.save('data/pi_loss_history_total.npy', loss_history_total)
