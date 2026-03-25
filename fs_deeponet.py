@@ -32,7 +32,7 @@ class DeepONet(nn.Module):
 
         # Dot product over latent dimension
         output = torch.sum(b * t, dim=1, keepdim=True) + self.bias
-        return (y_trunk ** 2) * output
+        return y_trunk - (1.0 - torch.exp(-y_trunk)) * output
 
 def train():
     device = torch.device("cuda" if torch.cuda.is_available() else "xpu" if torch.xpu.is_available() else "cpu")
@@ -43,7 +43,7 @@ def train():
     scheduler = torch.optim.lr_scheduler.ExponentialLR(optimiser, gamma=0.999)
 
     # generate collocation points
-    beta_vals = np.linspace(-0.15, 4/3, 75)
+    beta_vals = np.linspace(-0.195, 4/3, 75)
     eta_vals = np.linspace(0, 10.0, 100)
 
     B, E = np.meshgrid(beta_vals, eta_vals)
@@ -58,7 +58,7 @@ def train():
 
     loss_history_total, loss_history_pde, loss_history_bc = [], [], []
 
-    epochs = 10000
+    epochs = 2000
     for epoch in range(epochs+1):
         optimiser.zero_grad()
 
@@ -73,13 +73,19 @@ def train():
         pde_residual = dddf + f_pred * ddf + tensor_beta * (1.0 - df**2)
         loss_pde = torch.mean(pde_residual**2)
 
+        # Add no-slip BC back
+        f_wall = model(tensor_beta_bc, tensor_eta_wall)
+        f_eta_wall = torch.autograd.grad(f_wall, tensor_eta_wall, grad_outputs=torch.ones_like(f_wall),
+                                         create_graph=True)[0]
+        loss_wall = torch.mean(f_eta_wall ** 2)
+
         # freestream infinity BC only (eta = 10): f' = 1
         f_inf = model(tensor_beta_bc, tensor_eta_inf)
         f_eta_inf = torch.autograd.grad(f_inf, tensor_eta_inf, grad_outputs=torch.ones_like(f_inf), create_graph=True)[
             0]
         loss_bc = torch.mean((f_eta_inf - 1.0) ** 2)
 
-        loss = loss_pde + loss_bc
+        loss = loss_pde + loss_bc + loss_wall
 
         loss_history_total.append(loss.item())
         loss_history_pde.append(loss_pde.item())

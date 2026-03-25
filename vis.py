@@ -21,16 +21,20 @@ def plot_stress_test(model):
 
     model.eval()
     for i, beta in enumerate(test_betas):
-        # Model Prediction
         tensor_beta = torch.full((100, 1), beta, dtype=torch.float32)
-        with torch.no_grad():
-            # Ensure model is in eval mode and we use no_grad for speed
-            pred_u = model(tensor_beta, tensor_eta).detach().cpu().numpy().flatten()
+        tensor_eta_test = torch.linspace(0, 10, 100).view(-1, 1).requires_grad_(True)
 
-        # Plot GT (Dashed)
-        plt.plot(gt_data[i]['eta'], gt_data[i]['u'], '--', color=colors[i], alpha=0.6, label=f"{labels[i]} (Exact)")
-        # Plot Prediction (Solid)
-        plt.plot(eta_vals, pred_u, '-', color=colors[i], label=f"{labels[i]} (DeepONet)")
+        f_out = model(tensor_beta, tensor_eta_test)
+
+        # Compute the velocity f' = df/d_eta
+        pred_u = torch.autograd.grad(
+            f_out, tensor_eta_test,
+            grad_outputs=torch.ones_like(f_out),
+            create_graph=False
+        )[0].detach().numpy().flatten()
+
+        # Now plot pred_u vs eta_vals
+        plt.plot(eta_vals, pred_u, '-', color=colors[i], label=labels[i])
 
     plt.axhline(1.0, color='black', ls=':', alpha=0.5)
     plt.xlabel('$\\eta$ (Similarity Variable)')
@@ -79,6 +83,33 @@ def plot_skin_friction(model):
     print("Saved skin_friction_curve.png")
 
 
+def print_skin_friction_stats(model):
+    # Test values: Accelerating, Blasius, and Near-Separation
+    test_betas = [1.0, 0.5, 0.0, -0.15, -0.1988]
+
+    print("\n" + "=" * 40)
+    print(f"{'Beta':>10} | {'Predicted f''(0)':>15}")
+    print("-" * 40)
+
+    model.eval()
+    for beta in test_betas:
+        # Define eta at the wall with grad enabled
+        eta_wall = torch.tensor([[0.0]], dtype=torch.float32, requires_grad=True)
+        beta_tensor = torch.tensor([[beta]], dtype=torch.float32)
+
+        # 1. Forward pass to get f (stream function)
+        f = model(beta_tensor, eta_wall)
+
+        # 2. First derivative: f' (velocity)
+        f_p = torch.autograd.grad(f, eta_wall, create_graph=True)[0]
+
+        # 3. Second derivative: f'' (wall shear)
+        f_pp_0 = torch.autograd.grad(f_p, eta_wall)[0]
+
+        print(f"{beta:10.4f} | {f_pp_0.item():15.6f}")
+    print("=" * 40 + "\n")
+
+
 if __name__ == '__main__':
     model = DeepONet(branch_dim=32, trunk_dim=128, p_dim=10)
 
@@ -91,3 +122,4 @@ if __name__ == '__main__':
 
     plot_stress_test(model)
     plot_skin_friction(model)
+    print_skin_friction_stats(model)
