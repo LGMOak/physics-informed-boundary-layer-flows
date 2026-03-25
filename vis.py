@@ -66,10 +66,10 @@ def plot_velocity_profiles(model):
 
     # --- Subplot 1: Extreme Flow Regimes ---
     plt.subplot(1, 2, 1)
-    extreme_betas = [-0.15, 0.0, 1.0, 4/3]
+    extreme_betas = [-0.19, 0.0, 1.0, 4/3]
     extreme_data = generate_fs_data(extreme_betas)
     extreme_colors = ['red', 'green', 'blue', 'black']
-    extreme_labels = ['Separation ($\\beta=-0.15$)', 'Blasius ($\\beta=0.0$)', 'Stagnation ($\\beta=1.0$)',
+    extreme_labels = ['Separation ($\\beta=-0.19$)', 'Blasius ($\\beta=0.0$)', 'Stagnation ($\\beta=1.0$)',
                       'Backwards ($\\beta=1.333$)']
 
     for i, data in enumerate(extreme_data):
