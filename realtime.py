@@ -12,7 +12,7 @@ from fs_numerical import generate_fs_data
 
 def main():
     model = DeepONet()
-    model.load_state_dict(torch.load('data/pi_deeponet_best.pth', map_location='cpu', weights_only=True))
+    model.load_state_dict(torch.load('data/pi_deeponet_ansatz.pth', map_location='cpu', weights_only=True))
     model.eval()
 
     fig, (ax_geom, ax_prof) = plt.subplots(1, 2, figsize=(14, 6))
