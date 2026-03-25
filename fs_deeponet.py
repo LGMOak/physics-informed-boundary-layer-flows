@@ -4,7 +4,7 @@ import numpy as np
 from fs_numerical import generate_fs_data
 
 class DeepONet(nn.Module):
-    def __init__(self, branch_dim=32, trunk_dim=128, p_dim=40):
+    def __init__(self, branch_dim=32, trunk_dim=128, p_dim=10):
         super().__init__()
 
         # Branch Network: Process Beta parameter
