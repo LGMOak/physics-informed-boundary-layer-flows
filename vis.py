@@ -56,7 +56,7 @@ def plot_loss_history(loss_total, loss_pde, loss_bc):
     plt.grid(True, which="both", ls="--", color='gray')
     plt.legend()
     plt.tight_layout()
-    plt.savefig('figures/bestpi_loss_history.png', dpi=300)
+    plt.savefig('figures/loss_history.png', dpi=300)
     plt.close()
 
 
@@ -66,12 +66,12 @@ def plot_velocity_profiles(model):
 
     # --- Subplot 1: Extreme Flow Regimes ---
     plt.subplot(1, 2, 1)
-    extreme_betas = [-0.15, 0.0, 1.0, 4/3]
+    extreme_betas = [-0.19, 0.0, 1.0, 4/3]
     extreme_data = generate_fs_data(extreme_betas)
     extreme_colors = ['red', 'green', 'blue', 'black']
-    extreme_labels = ['Separation ($\\beta=-0.15$)', 'Blasius ($\\beta=0.0$)', 'Stagnation ($\\beta=1.0$)',
+    extreme_labels = ['Separation ($\\beta=-0.1988$)', 'Blasius ($\\beta=0.0$)', 'Stagnation ($\\beta=1.0$)',
                       'Backwards ($\\beta=1.333$)']
-    print_labels_ext = ['Separation (beta=-0.15)', 'Blasius (beta=0.0)', 'Stagnation (beta=1.0)',
+    print_labels_ext = ['Approaching Separation (beta=-0.19)', 'Blasius (beta=0.0)', 'Stagnation (beta=1.0)',
                         'Convergent (beta=1.333)']
 
     for i, data in enumerate(extreme_data):
@@ -138,7 +138,7 @@ def plot_velocity_profiles(model):
     plt.legend(handles[::2], labels[::2], loc='lower right')
 
     plt.tight_layout()
-    plt.savefig('figures/bestpi_velocity_profiles.png', dpi=300)
+    plt.savefig('figures/velocity_profiles.png', dpi=300)
     plt.close()
 
 
@@ -160,7 +160,7 @@ def plot_ntk_spectrum(model):
     plt.grid(True, which="both", ls="--", color='gray')
     plt.legend()
     plt.tight_layout()
-    plt.savefig('figures/bestpi_ntk_spectrum.png', dpi=300)
+    plt.savefig('figures/ntk_spectrum.png', dpi=300)
     plt.close()
 
 
@@ -169,12 +169,12 @@ def main():
 
     # 1. Initialize architecture and load weights
     model = DeepONet()
-    model.load_state_dict(torch.load('data/pi_deeponet_best.pth', map_location='cpu', weights_only=True))
+    model.load_state_dict(torch.load('data/pi_deeponet_ansatz.pth', map_location='cpu', weights_only=True))
 
     # 2. Load the loss histories
-    loss_total = np.load('data/bestpi_loss_history_total.npy')
-    loss_pde = np.load('data/bestpi_loss_history_pde.npy')
-    loss_bc = np.load('data/bestpi_loss_history_bc.npy')
+    loss_total = np.load('data/loss_history_total.npy')
+    loss_pde = np.load('data/loss_history_pde.npy')
+    loss_bc = np.load('data/loss_history_bc.npy')
 
     # 3. Generate Visualizations
     print("Generating loss history...")
