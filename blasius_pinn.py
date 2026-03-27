@@ -88,14 +88,17 @@ if __name__ == "__main__":
     eta_inf = torch.tensor([[10.0]], device=device)
 
     history = []
-    epochs = 10000
+    res_history = []
+    epochs = 2000
 
     for epoch in range(epochs+1):
         optimiser.zero_grad()
 
         # Physics loss (ODE Residual)
         f, df, ddf, dddf = get_gradients(model, collocation_points)
-        loss_ode = torch.mean((2 * dddf + f * ddf)**2)
+        residual = 2 * dddf + f * ddf
+
+        loss_ode = torch.mean((residual)**2)
 
         # Boundary condition loss
         f0, df0, ddf0, _ = get_gradients(model, eta_0)
@@ -112,8 +115,11 @@ if __name__ == "__main__":
         history.append(curr_wall_stress)
 
         if epoch % 100 == 0:
+            res_spatial = np.abs(residual.detach().cpu().numpy().flatten())
+            res_history.append(res_spatial)
             print(f"Epoch {epoch}: Loss = {total_loss.item():.6f}, f''(0) = {curr_wall_stress:.4f}")
 
     torch.save(model.state_dict(), "data/blasius_pinn_model.pth")
     np.save("data/blasius_history.npy", np.array(history))
+    np.save("data/residual_history.npy", np.array(res_history))
     print("Model weights and training history successfully saved.")
