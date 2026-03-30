@@ -55,7 +55,7 @@ if __name__ == "__main__":
     eta_inf = torch.tensor([[10.0]], device=device)
 
     history = []
-    epochs = 1000
+    epochs = 2000
 
     for epoch in range(epochs+1):
         optimiser.zero_grad()
@@ -78,8 +78,10 @@ if __name__ == "__main__":
         curr_wall_stress = ddf0.item()
         history.append(curr_wall_stress)
 
-        if epoch % 10 == 0:
-            print(f"Epoch {epoch}: Loss = {total_loss.item():.6f}, f''(0) = {curr_wall_stress:.4f}")
+        if epoch % 100 == 0:
+            print(
+                f"Epoch {epoch:4d} | Total: {total_loss.item():.5f} | "
+                f"ODE: {loss_ode.item():.5f} | BC_inf: {loss_bc.item():.5f} | f''(0): {curr_wall_stress:.4f}")
 
     torch.save(model.state_dict(), "data/blasius_pinn_model.pth")
     np.save("data/blasius_history.npy", np.array(history))
