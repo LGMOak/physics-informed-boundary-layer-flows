@@ -19,16 +19,37 @@ sol = solve_ivp(blasius_system, [0,10], [0,0,0.33206],
 gt_eta = torch.tensor(sol.t, dtype=torch.float32).view(-1, 1).to(device)
 gt_f_prime = torch.tensor(sol.y[1], dtype=torch.float32).view(-1, 1).to(device)
 
+class BumpActivation(nn.Module):
+    def __init__(self, scale=1.0):
+        super().__init__()
+        self.scale = scale
+        self.eps = 1e-7 # avoid division by 0
+
+    def forward(self, x):
+        # narrower or wider support region available
+        x_scaled = x / self.scale
+
+        # Boolean mask for compact support region
+        mask = torch.abs(x_scaled) < 1.0
+
+        out = torch.zeros_like(x_scaled)
+
+        # Calculate bump function inside mask ONLY
+        x_in = x_scaled[mask]
+        out[mask] = torch.exp(- 1.0 / (1.0 - (x_in)**2 + self.eps))
+
+        return out
+
 # PINN Architecture
 class BlasiusPINN(nn.Module):
     def __init__(self):
         super().__init__()
         self.net = nn.Sequential(
-            nn.Linear(1, 64), nn.Tanh(),
-            nn.Linear(64, 64), nn.Tanh(),
-            nn.Linear(64, 64), nn.Tanh(),
-            nn.Linear(64, 64), nn.Tanh(),
-            nn.Linear(64, 64), nn.Tanh(),
+            nn.Linear(1, 64), BumpActivation(),
+            nn.Linear(64, 64), BumpActivation(),
+            nn.Linear(64, 64), BumpActivation(),
+            nn.Linear(64, 64), BumpActivation(),
+            nn.Linear(64, 64), BumpActivation(),
             nn.Linear(64, 1)
         )
 
