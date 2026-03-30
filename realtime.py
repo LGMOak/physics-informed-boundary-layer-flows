@@ -69,7 +69,7 @@ def main():
         wedge_patch.set_xy(v)
         beta_display.set_text(fr'$\beta = {beta:.3f}$')
 
-        angle_deg = beta * 180
+        angle_deg = beta * 90
         beta_display.set_text(fr'$\beta = {beta:.3f}$' + '\n' + fr'Angle: {angle_deg:.1f}$^\circ$')
 
     def update(val):
