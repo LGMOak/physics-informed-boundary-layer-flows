@@ -40,6 +40,16 @@ class BumpActivation(nn.Module):
 
         return out
 
+def init_weights(m):
+    """
+    Custom initialisation for compact activation functions.
+    Forces wx+b to have high probilibility of landing in [-1, 1] given physical domain is [0, 10]
+    """
+    if isinstance(m, nn.Linear):
+        nn.init.uniform_(m.weight, -0.15, -0.15)
+
+        nn.init.uniform_(m.bias, -1.0, 1.0)
+
 # PINN Architecture
 class BlasiusPINN(nn.Module):
     def __init__(self):
@@ -101,6 +111,7 @@ def compute_ntk(model, x_points):
 
 if __name__ == "__main__":
     model = BlasiusPINN().to(device)
+    model.apply(init_weights)
     optimiser = torch.optim.Adam(model.parameters(), lr=0.001)
     scheduler = torch.optim.lr_scheduler.ExponentialLR(optimiser, gamma=0.999)
     collocation_points = torch.linspace(0, 10, 100).view(-1, 1).to(device)

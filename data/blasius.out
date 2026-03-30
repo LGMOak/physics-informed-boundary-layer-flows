@@ -1,0 +1,23 @@
+Using device: cuda
+Epoch 0: Loss = 10.015420, f''(0) = 0.0000
+Epoch 100: Loss = 0.724803, f''(0) = -0.2873
+Epoch 200: Loss = 0.009047, f''(0) = -0.5151
+Epoch 300: Loss = 0.004951, f''(0) = -0.5388
+Epoch 400: Loss = 0.003604, f''(0) = -0.5513
+Epoch 500: Loss = 0.002890, f''(0) = -0.5605
+Epoch 600: Loss = 0.002470, f''(0) = -0.5693
+Epoch 700: Loss = 0.002186, f''(0) = -0.5777
+Epoch 800: Loss = 0.001977, f''(0) = -0.5852
+Epoch 900: Loss = 0.001811, f''(0) = -0.5918
+Epoch 1000: Loss = 0.001674, f''(0) = -0.5977
+Epoch 1100: Loss = 0.001557, f''(0) = -0.6032
+Epoch 1200: Loss = 0.001457, f''(0) = -0.6083
+Epoch 1300: Loss = 0.001368, f''(0) = -0.6130
+Epoch 1400: Loss = 0.001290, f''(0) = -0.6174
+Epoch 1500: Loss = 0.001221, f''(0) = -0.6214
+Epoch 1600: Loss = 0.001158, f''(0) = -0.6251
+Epoch 1700: Loss = 0.001101, f''(0) = -0.6286
+Epoch 1800: Loss = 0.001049, f''(0) = -0.6317
+Epoch 1900: Loss = 0.001002, f''(0) = -0.6346
+Epoch 2000: Loss = 0.000959, f''(0) = -0.6372
+Model weights and training history successfully saved.
