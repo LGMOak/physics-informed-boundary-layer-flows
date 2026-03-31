@@ -3,8 +3,9 @@ import torch.nn as nn
 import numpy as np
 
 class DeepONet(nn.Module):
-    def __init__(self, branch_dim=32, trunk_dim=128, p_dim=10):
+    def __init__(self, branch_dim=32, trunk_dim=128, p_dim=10, ansatz='exp'):
         super().__init__()
+        self.ansatz = ansatz
 
         # Branch Network: Process Beta parameter
         # small network
@@ -32,18 +33,26 @@ class DeepONet(nn.Module):
 
         # Dot product over latent dimension
         output = torch.sum(b * t, dim=1, keepdim=True) + self.bias
-        return y_trunk - (1.0 - torch.exp(-y_trunk)) * output
 
-def train():
+        if self.ansatz == 'poly':
+            # Explodes at infinity, relies on network to decay
+            return (y_trunk ** 2) * output
+        elif self.ansatz == 'exp':
+            # Bounds growth at infinity smoothly
+            return torch.square(1.0 - torch.exp(-y_trunk)) * output
+        else:
+            raise ValueError("Ansatz must be 'poly' or 'exp'")
+
+def train(ansatz_type='exp'):
     device = torch.device("cuda" if torch.cuda.is_available() else "xpu" if torch.xpu.is_available() else "cpu")
     print(f"Training on device: {device}")
 
-    model = DeepONet().to(device)
+    model = DeepONet(ansatz=ansatz_type).to(device)
     optimiser = torch.optim.Adam(model.parameters(), lr=1e-3)
-    scheduler = torch.optim.lr_scheduler.ExponentialLR(optimiser, gamma=0.999)
+    scheduler = torch.optim.lr_scheduler.ExponentialLR(optimiser, gamma=0.995)
 
     # generate collocation points
-    beta_vals = np.linspace(-0.195, 4/3, 75)
+    beta_vals = np.linspace(-0.198838, 4/3, 75)
     eta_vals = np.linspace(0, 10.0, 100)
 
     B, E = np.meshgrid(beta_vals, eta_vals)
@@ -58,7 +67,7 @@ def train():
 
     loss_history_total, loss_history_pde, loss_history_bc = [], [], []
 
-    epochs = 2000
+    epochs = 10000
     for epoch in range(epochs+1):
         optimiser.zero_grad()
 
@@ -98,14 +107,16 @@ def train():
         if epoch % 500 == 0:
             print(f"Epoch {epoch} | Total: {loss.item():.6f} | PDE: {loss_pde.item():.6f} | BC: {loss_bc.item():.6f}")
 
-    torch.save(model.state_dict(), 'data/pi_deeponet_ansatz.pth')
-    print("Model saved to data/pi_deeponet_ansatz.pth")
+    save_path = f'data/pi_deeponet_{ansatz_type}.pth'
+    torch.save(model.state_dict(), save_path)
+    print(f"Model saved to {save_path}\n")
 
     # 2. Save Loss Histories
-    np.save('data/loss_history_total.npy', loss_history_total)
-    np.save('data/loss_history_pde.npy', loss_history_pde)
-    np.save('data/loss_history_bc.npy', loss_history_bc)
+    np.save(f'data/loss_history_total_{ansatz_type}.npy', loss_history_total)
+    np.save(f'data/loss_history_pde_{ansatz_type}.npy', loss_history_pde)
+    np.save(f'data/loss_history_bc_{ansatz_type}.npy', loss_history_bc)
     print("Loss histories saved.")
 
 if __name__ == '__main__':
-    train()
+    train(ansatz_type='exp')
+    train(ansatz_type='poly')
