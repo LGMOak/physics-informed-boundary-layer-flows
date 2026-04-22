@@ -48,7 +48,7 @@ def plot_model_performance(history, sol, model):
     plt.legend()
 
     plt.tight_layout()
-    plt.savefig("figures/solution.png")
+    plt.savefig("figures/solution.png", dpi=300)
     plt.show()
 
 
@@ -65,59 +65,41 @@ def plot_ntk_spectrum(model):
     plt.grid(True, which="both", ls="--", alpha=0.5)
 
     plt.tight_layout()
-    plt.savefig("figures/ntk_eigenspectrum.png")
+    plt.savefig("figures/ntk_eigenspectrum.png", dpi=300)
     plt.show()
 
 
-def plot_fourier_error(model, sol):
-    """Calculates and plots the spatial error in the frequency domain."""
+def plot_spatial_error(model, sol):
+    """Calculates and plots the absolute spatial error against ground truth."""
     # Extract uniform grid from the ground truth
     eta_uniform = sol.t
     u_true = sol.y[1]  # Ground truth velocity profile (f')
-    N = len(eta_uniform)
 
     # Generate PINN predictions on the exact same grid
     eta_tensor = torch.tensor(eta_uniform, dtype=torch.float32).view(-1, 1).requires_grad_(True)
     _, df_pred, _, _ = get_gradients(model, eta_tensor)
     u_pred = df_pred.detach().numpy().flatten()
 
-    # Calculate the spatial error
+    # Calculate the absolute spatial error
     spatial_error = np.abs(u_pred - u_true)
 
-    # Perform Fast Fourier Transform
-    # Apply a Hanning window function to prevent spectral leakage
-    # since boundary layer is not a perfectly periodic signal.
-    window = np.hanning(N)
-    fft_error = np.fft.rfft(spatial_error * window)
-
-    # Get the power spectrum (magnitude squared)
-    power_spectrum = np.abs(fft_error) ** 2
-
-    # Get the corresponding frequencies (wave numbers)
-    frequencies = np.fft.rfftfreq(N, d=(10.0 / N))
-
     # Visualisation
-    plt.figure(figsize=(12, 5))
+    plt.figure(figsize=(8, 5))
 
-    # Plot spatial error for context
-    plt.subplot(1, 2, 1)
-    plt.plot(eta_uniform, spatial_error, 'm-')
-    plt.title("Absolute Spatial Error")
-    plt.xlabel("$\eta$")
-    plt.ylabel("$|u_{pred} - u_{true}|$")
-    plt.grid(True, alpha=0.3)
+    # Plot spatial error profile
+    plt.plot(eta_uniform, spatial_error, 'm-', lw=2)
 
-    # Plot Fourier error spectrum
-    plt.subplot(1, 2, 2)
-    # Discard the DC component (index 0) to better see the decay
-    plt.loglog(frequencies[1:], power_spectrum[1:], 'ko-')
-    plt.title("Fourier Error Spectrum")
-    plt.xlabel("Wave Number / Frequency")
-    plt.ylabel("Error Power Spectrum (Magnitude)")
-    plt.grid(True, which="both", ls="--", alpha=0.5)
+    # Highlight the boundary layer region
+    plt.axvspan(0, 4.91, color='red', alpha=0.1, label='Approx. Boundary Layer')
+
+    plt.title("Absolute Spatial Error Profile", fontsize=14)
+    plt.xlabel(r"$\eta$ (Spatial Coordinate)")
+    plt.ylabel(r"$|u_{pred} - u_{ref}|$")
+    plt.legend()
+    plt.grid(True, alpha=0.4)
 
     plt.tight_layout()
-    plt.savefig("figures/fourier_error.png")
+    plt.savefig("figures/spatial_error_profile.png", dpi=300)
     plt.show()
 
 
@@ -151,7 +133,7 @@ def plot_local_ntk_diagnostics(model):
     plt.subplot(1, 3, 1)
     plt.plot(eta_np, ntk_diagonal, 'b-', lw=2)
     plt.axvspan(0, 5, color='red', alpha=0.1, label='Approx. Boundary Layer')
-    plt.title("Diagnostic A: Pointwise NTK Diagonal\n(Local Learning Rate)")
+    plt.title("Spatial Convergence Rate: NTK Diagonal $K(\eta,\eta)$\n")
     plt.xlabel("eta")
     plt.ylabel("K(eta, eta)")
     plt.legend()
@@ -160,7 +142,7 @@ def plot_local_ntk_diagnostics(model):
     # Plot B1: Fastest Learning Mode
     plt.subplot(1, 3, 2)
     plt.plot(eta_np, eigenvectors[:, 0], 'g-', lw=2)
-    plt.title(f"Diagnostic B1: Fastest Mode\n(Eigenvalue = {eigenvalues[0]:.2e})")
+    plt.title(f"Dominant Spatial Basis Function \n(Eigenvalue = {eigenvalues[0]:.2e})")
     plt.xlabel("eta")
     plt.ylabel("Eigenvector Amplitude")
     plt.grid(True, alpha=0.5)
@@ -172,13 +154,13 @@ def plot_local_ntk_diagnostics(model):
     plt.subplot(1, 3, 3)
     plt.plot(eta_np, eigenvectors[:, slow_idx], 'r-', lw=1.5)
     plt.axvspan(0, 5, color='red', alpha=0.1)
-    plt.title(f"Diagnostic B2: Slowest Mode\n(Eigenvalue = {eigenvalues[slow_idx]:.2e})")
+    plt.title(f"Minor Spatial Basis Function\n(Eigenvalue = {eigenvalues[slow_idx]:.2e})")
     plt.xlabel("eta")
     plt.ylabel("Eigenvector Amplitude")
     plt.grid(True, alpha=0.5)
 
     plt.tight_layout()
-    plt.savefig("figures/local_ntk_diagnostics.png")
+    plt.savefig("figures/local_ntk_diagnostics.png", dpi=300)
     plt.show()
 
 def plot_residual_heatmap():
@@ -209,7 +191,7 @@ def plot_residual_heatmap():
     plt.legend(loc="upper right")
 
     plt.tight_layout()
-    plt.savefig("figures/residual_heatmap.png")
+    plt.savefig("figures/residual_heatmap.png", dpi=300)
     plt.show()
 
 
@@ -225,9 +207,9 @@ def main():
     # --- Existing Visualisations ---
     plot_model_performance(history, sol, model)
     plot_ntk_spectrum(model)
-    plot_fourier_error(model, sol)
+    plot_spatial_error(model, sol)
 
-    # --- NEW: Local Spectral Bias Diagnostics ---
+    # --- Local Spectral Bias Diagnostics ---
     print("Generating local NTK diagnostics...")
     plot_local_ntk_diagnostics(model)
 
