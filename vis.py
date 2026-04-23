@@ -71,7 +71,7 @@ def main():
     ax3.grid(True, alpha=0.3)
 
     plt.tight_layout()
-    plt.savefig("figures/ansatz_solution.png")
+    plt.savefig("figures/ansatz_solution.png", dpi=300)
     print("Saved visualisation to figures/ansatz_solution.png")
     plt.show()
 
