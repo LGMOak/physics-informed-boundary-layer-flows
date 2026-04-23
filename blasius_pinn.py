@@ -18,7 +18,7 @@ class FourierEmbedding(nn.Module):
 
 # PINN Architecture
 class BlasiusPINN(nn.Module):
-    def __init__(self, scale, m=32):
+    def __init__(self, scale=1.0, m=32):
         super().__init__()
 
         self.embedding = FourierEmbedding(in_features=1, out_features=m, scale=scale)

@@ -29,7 +29,7 @@ def main():
     torch.manual_seed(101)
 
     # 2. Define the hyperparameter sweep and colormap
-    sigmas = [0.1, 1.0, 5.0, 10.0, 50.0, 100.0]
+    sigmas = [0.1, 1.0, 10.0, 100.0]
     colors = cm.viridis(np.linspace(0, 1, len(sigmas)))
 
     # Generate collocation points specifically for the NTK evaluation
@@ -54,7 +54,7 @@ def main():
     plt.legend()
     plt.tight_layout()
 
-    plt.savefig("figures/epoch0_ntk_spectrum_rff.png", bbox_inches='tight')
+    plt.savefig("figures/epoch0_ntk_spectrum_rff.png", bbox_inches='tight', dpi=300)
     print("Saved plots successfully.")
 
     plt.show()

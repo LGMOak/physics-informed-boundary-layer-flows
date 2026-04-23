@@ -5,7 +5,7 @@ from scipy.integrate import solve_ivp
 from blasius_pinn import BlasiusPINN, get_gradients
 
 
-def load_ground_truth():
+def load_reference_solution():
     def blasius_system(eta, y):
         f, df, ddf = y
         return [df, ddf, -0.5 * f * ddf]
@@ -13,81 +13,92 @@ def load_ground_truth():
     return solve_ivp(blasius_system, [0, 10], [0, 0, 0.33206], t_eval=np.linspace(0, 10, 200))
 
 
-def compute_empirical_ntk(model, x_points):
-    model.eval()
-    N = x_points.shape[0]
-    jacobian = []
+def plot_rff_thesis_figure():
+    """Generates the 1x2 empirical failure analysis figure for the thesis."""
 
-    for i in range(N):
-        model.zero_grad()
-        out = model(x_points[i:i + 1])
-        out.backward()
-        grads = [p.grad.view(-1) for p in model.parameters() if p.grad is not None]
-        jacobian.append(torch.cat(grads).detach().cpu().numpy())
+    plt.figure(figsize=(12, 5))
 
-    J = np.array(jacobian)
-    K = J @ J.T
-    eigenvalues, _ = np.linalg.eigh(K)
-    return np.sort(eigenvalues)[::-1]
+    # =========================================================
+    # PLOT 1 (LEFT): Empirical Initial Loss Amplification
+    # =========================================================
+    ax1 = plt.subplot(1, 2, 1)
 
+    # Sweep sigma from 0.5 to 50
+    sigmas_emp = np.logspace(-0.3, 1.7, 15)
+    empirical_losses = []
+    collocation_points = torch.linspace(0, 10, 100).view(-1, 1).requires_grad_(True)
 
-def main():
-    sol = load_ground_truth()
-    sigmas = [0.1, 1.0, 5.0, 10.0, 50.0, 100.0]
-    colors = ['blue', 'red', 'green', 'orange', 'purple', 'black']
+    print("Calculating Epoch 0 losses for amplification plot...")
+    for sigma in sigmas_emp:
+        sigma_losses = []
+        # Average over 10 random initializations to get the Expected Value E[...]
+        for seed in range(10):
+            torch.manual_seed(seed)
+            model = BlasiusPINN(scale=sigma)
 
-    plt.figure(figsize=(18, 5))
+            f, df, ddf, dddf = get_gradients(model, collocation_points)
+            residual = 2 * dddf + f * ddf
+            loss_ode = torch.mean(residual ** 2).item()
+            sigma_losses.append(loss_ode)
 
-    # Setup subplots
-    ax1 = plt.subplot(1, 3, 1)
-    ax2 = plt.subplot(1, 3, 2)
-    ax3 = plt.subplot(1, 3, 3)
+        empirical_losses.append(np.mean(sigma_losses))
 
-    ax1.axhline(0.332, color='r', linestyle='--', label="Ground Truth")
-    ax2.plot(sol.t, sol.y[1], 'r--', label="Ground Truth")
+    # Plot empirical data
+    ax1.loglog(sigmas_emp, empirical_losses, 'ko-', lw=2, label=r"Observed Initial Loss")
 
-    for idx, sigma in enumerate(sigmas):
-        print(f"Processing sigma = {sigma}...")
-        model = BlasiusPINN(scale=sigma)
-        model.load_state_dict(torch.load(f"data/blasius_model_rff_sigma_{sigma}.pth", map_location="cpu", weights_only=True))
-        model.eval()
+    # Plot theoretical reference line (Slope of 6 on log-log scale)
+    # Anchor it to the first empirical point for visual alignment
+    anchor = empirical_losses[0] / (sigmas_emp[0] ** 6)
+    theoretical_line = anchor * (sigmas_emp ** 6)
+    ax1.loglog(sigmas_emp, theoretical_line, 'r--', lw=2, label=r"Predicted $\mathcal{O}(\sigma^6)$ trend")
 
-        history = np.load(f"data/blasius_history_rff_sigma_{sigma}.npy")
-
-        # 1. Plot History
-        ax1.plot(history, color=colors[idx], alpha=0.7, label=f"$\sigma$ = {sigma}")
-
-        # 2. Plot Velocity Profile
-        test_eta = torch.linspace(0, 10, 100).view(-1, 1).requires_grad_(True)
-        _, df_pred, _, _ = get_gradients(model, test_eta)
-        ax2.plot(test_eta.detach().numpy(), df_pred.detach().numpy(), color=colors[idx], label=f"$\sigma$ = {sigma}")
-
-        # 3. Plot NTK Spectrum
-        ntk_eta = torch.linspace(0, 10, 100).view(-1, 1)
-        eigenvalues = compute_empirical_ntk(model, ntk_eta)
-        ax3.semilogy(eigenvalues, '.-', color=colors[idx], label=f"$\sigma$ = {sigma}")
-
-    # Formatting
-    ax1.set_title("Wall Shear Stress Convergence")
-    ax1.set_xlabel("Epochs")
-    ax1.set_ylabel("f''(0)")
+    ax1.set_title("PDE Loss Amplification", fontsize=14)
+    ax1.set_xlabel(r"Frequency Scale ($\sigma$)", fontsize=12)
+    ax1.set_ylabel(r"Expected Loss Magnitude", fontsize=12)
+    ax1.grid(True, which="both", ls="--", alpha=0.5)
     ax1.legend()
 
-    ax2.set_title("Velocity Profile")
-    ax2.set_xlabel("$\eta$")
-    ax2.set_ylabel("$u / U_\infty$")
-    ax2.legend()
+    # =========================================================
+    # PLOT 2 (RIGHT): Saved Velocity Profiles
+    # =========================================================
+    ax2 = plt.subplot(1, 2, 2)
+    sol = load_reference_solution()
 
-    ax3.set_title("NTK Eigenvalue Spectrum")
-    ax3.set_xlabel("Index (i)")
-    ax3.set_ylabel("Eigenvalue $\lambda_i$")
-    ax3.grid(True, which="both", ls="--", alpha=0.5)
-    ax3.legend()
+    # Plot Ground Truth
+    ax2.plot(sol.t, sol.y[1], 'r--', lw=2, zorder=10, label="Reference Solution")
+
+    # Select sigmas that show the transition from smooth to chaotic
+    sigmas_saved = [0.1, 1.0, 10.0, 50.0]
+    colors = ['blue', 'green', 'purple', 'black']
+
+    print("Loading saved models for velocity profiles...")
+    for idx, sigma in enumerate(sigmas_saved):
+        try:
+            model = BlasiusPINN(scale=sigma)
+            model.load_state_dict(
+                torch.load(f"data/blasius_model_rff_sigma_{sigma}.pth", map_location="cpu", weights_only=True))
+            model.eval()
+
+            test_eta = torch.linspace(0, 10, 200).view(-1, 1).requires_grad_(True)
+            _, df_pred, _, _ = get_gradients(model, test_eta)
+
+            ax2.plot(test_eta.detach().numpy(), df_pred.detach().numpy(),
+                     color=colors[idx], lw=1.5, alpha=0.8, label=f"PINN ($\sigma={sigma}$)")
+        except FileNotFoundError:
+            print(f"Model for sigma={sigma} not found. Skipping...")
+
+    ax2.set_title("RFF Velocity Profiles", fontsize=14)
+    ax2.set_xlabel(r"$\eta$ (Spatial Coordinate)", fontsize=12)
+    ax2.set_ylabel(r"$u / U_\infty$", fontsize=12)
+    ax2.set_ylim(-1.5, 2.0)
+    ax2.grid(True, alpha=0.4)
+    ax2.legend(loc='lower right', fontsize=10)
 
     plt.tight_layout()
-    plt.savefig("figures/spectrum.png")
+    plt.savefig("figures/rff_thesis_figure.png", dpi=300)
+    print("Saved 'figures/rff_thesis_figure.png' successfully.")
     plt.show()
 
 
 if __name__ == "__main__":
-    main()
+    plot_rff_thesis_figure()
