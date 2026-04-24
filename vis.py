@@ -59,16 +59,29 @@ def analyze_ntk():
     diag_van = np.diag(K_van)
     diag_exp = np.diag(K_exp)
 
-    # 3. Calculate Condition Numbers (kappa = lambda_max / lambda_min)
-    # We add a tiny epsilon (1e-12) to avoid division by absolute zero from numerical precision
-    cond_van = eig_van[0] / (eig_van[-1] + 1e-12)
-    cond_exp = eig_exp[0] / (eig_exp[-1] + 1e-12)
+    # 3. Calculate Robust Stiffness Metrics
+    # Filter out numerical floating-point noise (keep eigenvalues > 1e-10)
+    eig_van_clean = eig_van[eig_van > 1e-10]
+    eig_exp_clean = eig_exp[eig_exp > 1e-10]
+
+    # Standard Condition Number of the effective rank
+    cond_van = eig_van_clean[0] / eig_van_clean[-1]
+    cond_exp = eig_exp_clean[0] / eig_exp_clean[-1]
+
+    # Spectral Bias Ratio (Max / Mean) - Very common in PINN literature
+    bias_van = eig_van[0] / np.mean(eig_van_clean)
+    bias_exp = eig_exp[0] / np.mean(eig_exp_clean)
 
     print("\n--- NTK Mathematical Diagnostics ---")
-    print(f"Vanilla PINN Condition Number (kappa) : {cond_van:.2e}")
-    print(f"Exp Ansatz Condition Number (kappa)   : {cond_exp:.2e}")
+    print(f"Vanilla PINN:")
+    print(f"  Max Eigenvalue : {eig_van[0]:.2e}")
+    print(f"  Condition Num  : {cond_van:.2e}")
+    print(f"  Spectral Bias  : {bias_van:.2e}")
+    print(f"\nExp Ansatz:")
+    print(f"  Max Eigenvalue : {eig_exp[0]:.2e}")
+    print(f"  Condition Num  : {cond_exp:.2e}")
+    print(f"  Spectral Bias  : {bias_exp:.2e}")
     print("------------------------------------\n")
-
     # 4. Create the 1x2 Plot
     plt.figure(figsize=(14, 6))
 
