@@ -8,7 +8,7 @@ class DeepONet(nn.Module):
 
         # Branch Network: Process Beta parameter & singularity feature
         self.branch = nn.Sequential(
-            nn.Linear(2, branch_dim), nn.Tanh(),
+            nn.Linear(1, branch_dim), nn.Tanh(),
             nn.Linear(branch_dim, branch_dim), nn.Tanh(),
             nn.Linear(branch_dim, branch_dim), nn.Tanh(),
             nn.Linear(branch_dim, p_dim)
@@ -34,7 +34,7 @@ class DeepONet(nn.Module):
         # Dot product over latent dimension
         output = torch.sum(b * t, dim=1, keepdim=True) + self.bias
 
-        return torch.square(1.0 - torch.exp(-y_trunk)) * output
+        return y_trunk - (1.0 - torch.exp(-y_trunk)) * output
 
 def train():
     device = torch.device("cuda" if torch.cuda.is_available() else "xpu" if torch.xpu.is_available() else "cpu")
@@ -52,11 +52,7 @@ def train():
     tensor_beta = torch.tensor(B.flatten()[:, None], dtype=torch.float32).to(device)
     tensor_eta_coloc = torch.tensor(E.flatten()[:, None], dtype=torch.float32, requires_grad=True).to(device)
 
-    tensor_beta_bc = torch.tensor(beta_vals[:, None], dtype=torch.float32).to(device)
-    tensor_eta_inf = torch.full_like(tensor_beta_bc, 10.0, requires_grad=True).to(device)
-
-    # Singular limit parameter
-    beta_0 = -0.198838
+    tensor_eta_zero = torch.zeros_like(tensor_beta, requires_grad=True).to(device)
 
     # self-adaptive weights
     # lambda weight created for every collocation point
@@ -75,11 +71,7 @@ def train():
         optimiser_theta.zero_grad()
         optimiser_lambda.zero_grad()
 
-        # pass both beta and sqrt(max(beta - beta_0, 0)) into the branch network
-        singularity_feature = torch.sqrt(torch.relu(tensor_beta - beta_0))
-        branch_input = torch.cat([tensor_beta, singularity_feature], dim=1)
-
-        f_pred = model(branch_input, tensor_eta_coloc)
+        f_pred = model(tensor_beta, tensor_eta_coloc)
 
         # autograd derivatives
         df = torch.autograd.grad(f_pred, tensor_eta_coloc, grad_outputs=torch.ones_like(f_pred), create_graph=True)[0]
@@ -90,13 +82,12 @@ def train():
         pde_residual = dddf + f_pred * ddf + tensor_beta * (1.0 - df**2)
         loss_pde = torch.mean((lambda_beta ** 2) * (pde_residual ** 2))
 
-        # BC loss (infinity)
-        singularity_feature_bc = torch.sqrt(torch.relu(tensor_beta_bc - beta_0))
-        branch_input_bc = torch.cat([tensor_beta_bc, singularity_feature_bc], dim=1)
-        f_inf = model(branch_input_bc, tensor_eta_inf)
-        f_eta_inf = torch.autograd.grad(f_inf, tensor_eta_inf, grad_outputs=torch.ones_like(f_inf), create_graph=True)[
-            0]
-        loss_bc = 10.0 * torch.mean((f_eta_inf - 1.0) ** 2)
+        # BC loss - wall no-slip
+        f_wall = model(tensor_beta, tensor_eta_zero)
+        df_wall = torch.autograd.grad(f_wall, tensor_eta_zero, grad_outputs=torch.ones_like(f_wall), create_graph=True)[0]
+        ddf_wall = torch.autograd.grad(df_wall, tensor_eta_zero, grad_outputs=torch.ones_like(df_wall), create_graph=True)[0]
+
+        loss_wall = torch.mean(df_wall ** 2)
 
         # Hartree loss terms
         # From below penalty
@@ -105,23 +96,14 @@ def train():
         # maximise y''(0)
         mask_neg = (tensor_beta < 0.0).flatten()
         if mask_neg.any():
-            beta_neg = tensor_beta[mask_neg]
-            branch_input_neg = branch_input[mask_neg]
-
-            # exactly at the wall (eta = 0)
-            eta_zero = torch.zeros_like(beta_neg, requires_grad=True)
-            f_neg = model(branch_input_neg, eta_zero)
-
-            df_neg = torch.autograd.grad(f_neg, eta_zero, grad_outputs=torch.ones_like(f_neg), create_graph=True)[0]
-            ddf_neg = torch.autograd.grad(df_neg, eta_zero, grad_outputs=torch.ones_like(df_neg), create_graph=True)[0]
-
-            # Maximise f''(0) by minimising -f''(0).
-            # Weighted lightly (0.05) so it guides the solution without overpowering the PDE.
-            loss_shear = -0.05 * torch.mean(ddf_neg)
+            # Filter the already-computed wall shear stress for negative betas
+            ddf_wall_neg = ddf_wall[mask_neg]
+            # Weighted lightly (0.05) so it guides without overpowering PDE
+            loss_shear = -0.05 * torch.mean(ddf_wall_neg)
         else:
             loss_shear = torch.tensor(0.0, device=device)
 
-        total_loss = loss_pde + loss_bc + loss_overshoot + loss_shear
+        total_loss = loss_pde + loss_wall + loss_overshoot + loss_shear
         total_loss.backward()
 
         if epoch <= burnin:
@@ -139,20 +121,17 @@ def train():
                 mean_lambda = torch.mean(lambda_beta).item()
             print(
                 f"Epoch {epoch:5d} | PDE Loss: {loss_pde.item():.6f} | "
+                f"Wall Loss: {loss_wall.item():.6f} | "
                 f"Shear Bias: {loss_shear.item():.4f} | "
-                f"Mean $\lambda$: {mean_lambda:.4f} | Max $\lambda$: {max_lambda:.4f}"
+                f"Mean Lambda: {mean_lambda:.2f}"
             )
 
-    save_path = 'data/pi_deeponet.pth'
+    save_path = 'data/fs_deeponet.pth'
     torch.save(model.state_dict(), save_path)
     print(f"Model saved to {save_path}\n")
 
-    lambda_mean_per_beta = lambda_beta.detach().cpu().view(200, 150).mean(dim=0).numpy()
-    np.save('data/lambda_distribution.npy', lambda_mean_per_beta)
-
-    # Save Loss Histories
+    # Save tracking data
     np.save('data/loss_history_total.npy', loss_history_total)
-    print("Loss histories saved.")
 
 if __name__ == '__main__':
     train()
