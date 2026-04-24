@@ -1,221 +1,105 @@
 import torch
 import numpy as np
 import matplotlib.pyplot as plt
-from scipy.integrate import solve_ivp
-from blasius_pinn import BlasiusPINN, get_gradients, compute_ntk, device
-import scipy.linalg
+from blasius_pinn import VanillaPINN, ExpAnsatzPINN
 
 
-def load_ground_truth():
-    """Generates the numerical solution for baseline comparison."""
+# Define NTK computation inline just in case it got lost in your branch swapping
+def compute_ntk(model, x_points):
+    model.eval()
+    N = x_points.shape[0]
+    jacobian = []
 
-    def blasius_system(eta, y):
-        f, df, ddf = y
-        return [df, ddf, -0.5 * f * ddf]
+    for i in range(N):
+        model.zero_grad()
+        out = model(x_points[i:i + 1])
+        out.backward()
+        grads = torch.cat([p.grad.view(-1) for p in model.parameters() if p.grad is not None])
+        jacobian.append(grads.detach().cpu().numpy())
 
-    sol = solve_ivp(blasius_system, [0, 10], [0, 0, 0.33206],
-                    t_eval=np.linspace(0, 10, 200))
-    return sol
-
-
-def plot_model_performance(history, sol, model):
-    """Plots the convergence history and the final velocity profile."""
-    # Generate PINN predictions
-    test_eta = torch.linspace(0, 10, 100).view(-1, 1).requires_grad_(True)
-    _, df_pred, _, _ = get_gradients(model, test_eta)
-
-    eta_plot = test_eta.detach().numpy()
-    u_plot = df_pred.detach().numpy()
-
-    plt.figure(figsize=(12, 5))
-
-    # Plot 1: Convergence of Wall Shear Stress
-    plt.subplot(1, 2, 1)
-    plt.plot(history, label="PINN f''(0) Prediction")
-    plt.axhline(0.332, color='r', linestyle='--', label="Ground Truth (0.332)")
-    plt.title("Convergence of Wall Shear Stress")
-    plt.xlabel("Epochs")
-    plt.ylabel("f''(0)")
-    plt.legend()
-
-    # Plot 2: Velocity Profile Comparison
-    plt.subplot(1, 2, 2)
-    plt.plot(sol.t, sol.y[1], 'r--', label="Ground Truth")
-    plt.plot(eta_plot, u_plot, 'b-', alpha=0.6, label="PINN")
-    plt.title("Velocity Profile Comparison")
-    plt.xlabel("eta")
-    plt.ylabel("u / U_inf")
-    plt.legend()
-
-    plt.tight_layout()
-    plt.savefig("figures/solution.png", dpi=300)
-    plt.show()
+    J = np.array(jacobian)
+    K = J @ J.T
+    eigenvalues, _ = np.linalg.eigh(K)
+    return K, np.sort(eigenvalues)[::-1]
 
 
-def plot_ntk_spectrum(model):
-    """Calculates and plots the NTK eigenvalue spectrum."""
-    ntk_eta = torch.linspace(0, 10, 100).view(-1, 1)
-    _, eigenvalues = compute_ntk(model, ntk_eta)
+device = torch.device("cuda" if torch.cuda.is_available() else "xpu" if torch.xpu.is_available() else "cpu")
 
-    plt.figure(figsize=(6, 5))
-    plt.semilogy(eigenvalues, 'k.-')
-    plt.title("NTK Eigenvalue Spectrum")
-    plt.xlabel("Index (i)")
-    plt.ylabel("Eigenvalue $\lambda_i$")
-    plt.grid(True, which="both", ls="--", alpha=0.5)
-
-    plt.tight_layout()
-    plt.savefig("figures/ntk_eigenspectrum.png", dpi=300)
-    plt.show()
+# Set default styling
+plt.rcParams.update({
+    'axes.grid': True,
+    'grid.alpha': 0.4,
+    'grid.linestyle': '--',
+    'font.size': 12
+})
 
 
-def plot_spatial_error(model, sol):
-    """Calculates and plots the absolute spatial error against ground truth."""
-    # Extract uniform grid from the ground truth
-    eta_uniform = sol.t
-    u_true = sol.y[1]  # Ground truth velocity profile (f')
+def analyze_ntk():
+    print("Computing NTK and Condition Numbers (This takes a few seconds)...")
 
-    # Generate PINN predictions on the exact same grid
-    eta_tensor = torch.tensor(eta_uniform, dtype=torch.float32).view(-1, 1).requires_grad_(True)
-    _, df_pred, _, _ = get_gradients(model, eta_tensor)
-    u_pred = df_pred.detach().numpy().flatten()
+    # 1. Load Models
+    vanilla_model = VanillaPINN().to(device)
+    exp_model = ExpAnsatzPINN().to(device)
 
-    # Calculate the absolute spatial error
-    spatial_error = np.abs(u_pred - u_true)
-
-    # Visualisation
-    plt.figure(figsize=(8, 5))
-
-    # Plot spatial error profile
-    plt.plot(eta_uniform, spatial_error, 'm-', lw=2)
-
-    # Highlight the boundary layer region
-    plt.axvspan(0, 4.91, color='red', alpha=0.1, label='Approx. Boundary Layer')
-
-    plt.title("Absolute Spatial Error Profile", fontsize=14)
-    plt.xlabel(r"$\eta$ (Spatial Coordinate)")
-    plt.ylabel(r"$|u_{pred} - u_{ref}|$")
-    plt.legend()
-    plt.grid(True, alpha=0.4)
-
-    plt.tight_layout()
-    plt.savefig("figures/spatial_error_profile.png", dpi=300)
-    plt.show()
-
-
-def plot_local_ntk_diagnostics(model):
-    """
-    Analyzes the spatial distribution of the NTK and its eigenvectors
-    to diagnose local spectral bias in the boundary layer.
-    """
-    print("Computing high-resolution NTK...")
-    # Use a high-resolution grid for smooth plots
-    eta_np = np.linspace(0, 10, 200)
-    ntk_eta = torch.tensor(eta_np, dtype=torch.float32).view(-1, 1)
-
-    # We only need the kernel matrix K from your existing function
-    K, _ = compute_ntk(model, ntk_eta)
-
-    # Recompute eigendecomposition to extract the eigenvectors (modes)
-    eigenvalues, eigenvectors = scipy.linalg.eigh(K)
-
-    # Sort in descending order (largest eigenvalues first)
-    idx = eigenvalues.argsort()[::-1]
-    eigenvalues = eigenvalues[idx]
-    eigenvectors = eigenvectors[:, idx]
-
-    # The diagonal of the NTK matrix represents the pointwise "learning rate"
-    ntk_diagonal = np.diag(K)
-
-    plt.figure(figsize=(16, 5))
-
-    # Plot A: Pointwise NTK Diagonal
-    plt.subplot(1, 3, 1)
-    plt.plot(eta_np, ntk_diagonal, 'b-', lw=2)
-    plt.axvspan(0, 5, color='red', alpha=0.1, label='Approx. Boundary Layer')
-    plt.title("Spatial Convergence Rate: NTK Diagonal $K(\eta,\eta)$\n")
-    plt.xlabel("eta")
-    plt.ylabel("K(eta, eta)")
-    plt.legend()
-    plt.grid(True, alpha=0.5)
-
-    # Plot B1: Fastest Learning Mode
-    plt.subplot(1, 3, 2)
-    plt.plot(eta_np, eigenvectors[:, 0], 'g-', lw=2)
-    plt.title(f"Dominant Spatial Basis Function \n(Eigenvalue = {eigenvalues[0]:.2e})")
-    plt.xlabel("eta")
-    plt.ylabel("Eigenvector Amplitude")
-    plt.grid(True, alpha=0.5)
-
-    # Plot B2: Slowest Learning Mode
-    # We take a very small eigenvalue mode (avoiding the absolute last
-    # ones which can be pure numerical noise in overparameterized networks)
-    slow_idx = len(eigenvalues) - 10
-    plt.subplot(1, 3, 3)
-    plt.plot(eta_np, eigenvectors[:, slow_idx], 'r-', lw=1.5)
-    plt.axvspan(0, 5, color='red', alpha=0.1)
-    plt.title(f"Minor Spatial Basis Function\n(Eigenvalue = {eigenvalues[slow_idx]:.2e})")
-    plt.xlabel("eta")
-    plt.ylabel("Eigenvector Amplitude")
-    plt.grid(True, alpha=0.5)
-
-    plt.tight_layout()
-    plt.savefig("figures/local_ntk_diagnostics.png", dpi=300)
-    plt.show()
-
-def plot_residual_heatmap():
-    """Plots the evolution of the PDE residual across space and training epochs."""
     try:
-        res_history = np.load("data/residual_history.npy")
+        # Note: Make sure these filenames match exactly what your training script saved
+        vanilla_model.load_state_dict(torch.load("data/vanilla_pinn.pth", map_location=device, weights_only=True))
+        exp_model.load_state_dict(torch.load("data/exp_ansatz_pinn.pth", map_location=device, weights_only=True))
     except FileNotFoundError:
-        print("Residual history not found. Please update and rerun blasius_pinn.py.")
+        print("Could not find the .pth files. Make sure you trained them on this branch!")
         return
 
-    epochs = np.arange(0, res_history.shape[0] * 100, 100)
-    eta_points = np.linspace(0, 10, res_history.shape[1])
+    # 2. Compute NTK over the spatial domain
+    eta_np = np.linspace(0, 10, 200)
+    ntk_eta = torch.tensor(eta_np, dtype=torch.float32).view(-1, 1).to(device)
 
-    # Create meshgrid for plotting
-    Eta, Epochs = np.meshgrid(eta_points, epochs)
+    K_van, eig_van = compute_ntk(vanilla_model, ntk_eta)
+    K_exp, eig_exp = compute_ntk(exp_model, ntk_eta)
 
-    plt.figure(figsize=(10, 6))
-    # Use pcolormesh with a log scale to handle the massive drop in error
-    from matplotlib.colors import LogNorm
-    c = plt.pcolormesh(Eta, Epochs, res_history, cmap='magma',
-                       norm=LogNorm(vmin=1e-4, vmax=res_history.max()), shading='auto')
+    diag_van = np.diag(K_van)
+    diag_exp = np.diag(K_exp)
 
-    plt.colorbar(c, label="Absolute PDE Residual Magnitude (Log Scale)")
-    plt.title("Diagnostic C: Spatiotemporal Residual Evolution")
-    plt.xlabel("eta (Spatial Domain)")
-    plt.ylabel("Training Epochs")
-    plt.axvline(5.0, color='white', linestyle='--', alpha=0.5, label="Approx. Boundary Layer Edge")
-    plt.legend(loc="upper right")
+    # 3. Calculate Condition Numbers (kappa = lambda_max / lambda_min)
+    # We add a tiny epsilon (1e-12) to avoid division by absolute zero from numerical precision
+    cond_van = eig_van[0] / (eig_van[-1] + 1e-12)
+    cond_exp = eig_exp[0] / (eig_exp[-1] + 1e-12)
+
+    print("\n--- NTK Mathematical Diagnostics ---")
+    print(f"Vanilla PINN Condition Number (kappa) : {cond_van:.2e}")
+    print(f"Exp Ansatz Condition Number (kappa)   : {cond_exp:.2e}")
+    print("------------------------------------\n")
+
+    # 4. Create the 1x2 Plot
+    plt.figure(figsize=(14, 6))
+
+    # --- PLOT 1: Local NTK Diagonal K(x,x) ---
+    ax1 = plt.subplot(1, 2, 1)
+    ax1.axvspan(0, 5, color='gray', alpha=0.15, label='Approx. Boundary Layer')
+
+    ax1.plot(eta_np, diag_van, 'r-', lw=2.5, label='Vanilla PINN')
+    ax1.plot(eta_np, diag_exp, 'b-', lw=2.5, label='Exp Ansatz (Proposed)')
+
+    ax1.set_title("Pointwise NTK Diagonal: $\mathbf{K}(\eta, \eta)$ \n(Local Learning Rate)")
+    ax1.set_xlabel(r"Similarity Variable ($\eta$)")
+    ax1.set_ylabel(r"$\mathbf{K}(\eta, \eta)$ Magnitude (Log Scale)")
+    ax1.set_yscale('log')
+    ax1.legend()
+
+    # --- PLOT 2: Eigenspectrum ---
+    ax2 = plt.subplot(1, 2, 2)
+    ax2.semilogy(eig_van, 'ro-', markersize=4, label=f'Vanilla PINN')
+    ax2.semilogy(eig_exp, 'bo-', markersize=4, label=f'Exp Ansatz')
+
+    ax2.set_title("NTK Eigenvalue Spectrum \n(Global Optimization Conditioning)")
+    ax2.set_xlabel(r"Eigenvalue Index ($i$)")
+    ax2.set_ylabel(r"Eigenvalue $\lambda_i$ (Log Scale)")
+    ax2.legend()
 
     plt.tight_layout()
-    plt.savefig("figures/residual_heatmap.png", dpi=300)
+    plt.savefig("figures/ntk_final_analysis.png", dpi=300)
+    print("Saved beautiful plot to figures/ntk_final_analysis.png")
     plt.show()
-
-
-def main():
-    sol = load_ground_truth()
-
-    # Load the trained model and history
-    model = BlasiusPINN()
-    model.load_state_dict(torch.load("data/blasius_pinn_model.pth", weights_only=True, map_location=device))
-    model.eval()
-    history = np.load("data/blasius_history.npy")
-
-    # --- Existing Visualisations ---
-    plot_model_performance(history, sol, model)
-    plot_ntk_spectrum(model)
-    plot_spatial_error(model, sol)
-
-    # --- Local Spectral Bias Diagnostics ---
-    print("Generating local NTK diagnostics...")
-    plot_local_ntk_diagnostics(model)
-
-    print("Generating spatiotemporal residual heatmap...")
-    plot_residual_heatmap()
 
 
 if __name__ == "__main__":
-    main()
+    analyze_ntk()

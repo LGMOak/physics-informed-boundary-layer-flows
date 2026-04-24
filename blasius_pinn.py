@@ -1,26 +1,12 @@
 import torch
 import torch.nn as nn
 import numpy as np
-from scipy.integrate import solve_ivp
 
-device = torch.device("cuda" if torch.cuda.is_available() else "xpu")
+device = torch.device("cuda" if torch.cuda.is_available() else "xpu" if torch.xpu.is_available() else "cpu")
 print(f"Using device: {device}")
 torch.manual_seed(101)
 
-# Ground truth
-def blasius_system(eta, y):
-    f, df, ddf = y
-
-    return [df, ddf, -0.5 * f * ddf]
-
-# We found numerically that f^(2)(0) = 0.33206 approximately
-sol = solve_ivp(blasius_system, [0,10], [0,0,0.33206],
-                t_eval=np.linspace(0, 10, 200))
-gt_eta = torch.tensor(sol.t, dtype=torch.float32).view(-1, 1).to(device)
-gt_f_prime = torch.tensor(sol.y[1], dtype=torch.float32).view(-1, 1).to(device)
-
-# PINN Architecture
-class BlasiusPINN(nn.Module):
+class VanillaPINN(nn.Module):
     def __init__(self):
         super().__init__()
         self.net = nn.Sequential(
@@ -35,52 +21,34 @@ class BlasiusPINN(nn.Module):
     def forward(self, x):
         return self.net(x)
 
+
+class ExpAnsatzPINN(nn.Module):
+    def __init__(self):
+        super().__init__()
+        self.net = nn.Sequential(
+            nn.Linear(1, 64), nn.Tanh(),
+            nn.Linear(64, 64), nn.Tanh(),
+            nn.Linear(64, 64), nn.Tanh(),
+            nn.Linear(64, 64), nn.Tanh(),
+            nn.Linear(64, 64), nn.Tanh(),
+            nn.Linear(64, 1)
+        )
+
+    def forward(self, x):
+        return x - (1.0 - torch.exp(-x)) * self.net(x)
+
+
 def get_gradients(model, eta):
     eta.requires_grad_(True)
-
     f = model(eta)
     df = torch.autograd.grad(f, eta, torch.ones_like(f), create_graph=True)[0]
     ddf = torch.autograd.grad(df, eta, torch.ones_like(df), create_graph=True)[0]
     dddf = torch.autograd.grad(ddf, eta, torch.ones_like(ddf), create_graph=True)[0]
-
     return f, df, ddf, dddf
 
-def compute_ntk(model, x_points):
-    """
-    Computes the Neural Tangent Kernel of model output f(x) wrt parameters
-    """
-    model.eval()
-    N = x_points.shape[0]
 
-    jacobian = []
-
-    # iterate over each point to get the gradient of the output
-    for i in range(N):
-        model.zero_grad()
-        # forward pass on single point
-        out = model(x_points[i:i+1])
-        # Compute gradients of this output
-        out.backward()
-
-        # Flatten gradients into single vector
-        grads = [p.grad.view(-1) for p in model.parameters() if p.grad is not None]
-        grads = torch.cat(grads)
-
-        jacobian.append(grads.detach().cpu().numpy())
-
-    J = np.array(jacobian)
-    K = J @ J.T # NTK matrix
-
-    eigenvalues, _ = np.linalg.eig(K)
-
-    # Sort eigenvalues
-    eigenvalues = np.sort(eigenvalues)[::-1]
-
-    return K, eigenvalues
-
-if __name__ == "__main__":
-    model = BlasiusPINN().to(device)
-    optimiser = torch.optim.Adam(model.parameters(), lr=0.001)
+def train_model(model, save_name, model_type):
+    optimiser = torch.optim.Adam(model.parameters(), lr=1e-3)
     scheduler = torch.optim.lr_scheduler.ExponentialLR(optimiser, gamma=0.999)
     collocation_points = torch.linspace(0, 10, 100).view(-1, 1).to(device)
 
@@ -88,38 +56,56 @@ if __name__ == "__main__":
     eta_inf = torch.tensor([[10.0]], device=device)
 
     history = []
-    res_history = []
     epochs = 2000
 
-    for epoch in range(epochs+1):
+    print(f"--- Starting {save_name} ---")
+
+    for epoch in range(epochs + 1):
         optimiser.zero_grad()
 
-        # Physics loss (ODE Residual)
+        # Physics ODE Loss
         f, df, ddf, dddf = get_gradients(model, collocation_points)
-        residual = 2 * dddf + f * ddf
+        loss_ode = torch.mean((2 * dddf + f * ddf) ** 2)
 
-        loss_ode = torch.mean((residual)**2)
-
-        # Boundary condition loss
+        # Boundary Values
         f0, df0, ddf0, _ = get_gradients(model, eta_0)
         _, df_inf, _, _ = get_gradients(model, eta_inf)
+        history.append(ddf0.item())
 
-        loss_bc = (f0**2) + (df0**2) + (df_inf - 1.0)**2
+        if model_type == "vanilla":
+            # Must learn everything
+            loss_wall = (f0 - 0.0) ** 2 + (df0 - 0.0) ** 2
+            loss_bc = (df_inf - 1.0) ** 2
+            total_loss = loss_ode + loss_wall + loss_bc
 
-        total_loss = loss_ode + 10.0 * loss_bc
+        elif model_type == "exp_ansatz":
+            # Hardcodes f(0)=0 and df(inf)=1. Must learn df(0)=0.
+            loss_wall = (df0 - 0.0) ** 2
+            total_loss = loss_ode + loss_wall
+
+        elif model_type == "square_exp_ansatz":
+            # Hardcodes f(0)=0 and df(0)=0. Must learn df(inf)=1.
+            loss_bc = (df_inf - 1.0) ** 2
+            total_loss = loss_ode + loss_bc
+
+        elif model_type == "polynomial_ansatz":
+            # Hardcodes f(0)=0 and df(0)=0. Must learn df(inf)=1.
+            loss_bc = (df_inf - 1.0) ** 2
+            total_loss = loss_ode + loss_bc
+
         total_loss.backward()
         optimiser.step()
         scheduler.step()
 
-        curr_wall_stress = ddf0.item()
-        history.append(curr_wall_stress)
+        if epoch % 500 == 0:
+            print(
+                f"Epoch {epoch:4d} | Total Loss: {total_loss.item():.6f} | f''(0): {ddf0.item():.4f} | df(inf): {df_inf.item():.4f}")
 
-        if epoch % 100 == 0:
-            res_spatial = np.abs(residual.detach().cpu().numpy().flatten())
-            res_history.append(res_spatial)
-            print(f"Epoch {epoch}: Loss = {total_loss.item():.6f}, f''(0) = {curr_wall_stress:.4f}")
+    np.save(f"data/{save_name}_history.npy", np.array(history))
+    torch.save(model.state_dict(), f"data/{save_name}.pth")
+    print(f"Completed {save_name}.\n")
 
-    torch.save(model.state_dict(), "data/blasius_pinn_model.pth")
-    np.save("data/blasius_history.npy", np.array(history))
-    np.save("data/residual_history.npy", np.array(res_history))
-    print("Model weights and training history successfully saved.")
+
+if __name__ == "__main__":
+    train_model(VanillaPINN().to(device), "vanilla_pinn", "vanilla")
+    train_model(ExpAnsatzPINN().to(device), "exp_ansatz_pinn", "exp_ansatz")
