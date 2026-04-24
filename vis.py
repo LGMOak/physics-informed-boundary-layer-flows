@@ -68,7 +68,7 @@ def analyze_ntk():
     cond_van = eig_van_clean[0] / eig_van_clean[-1]
     cond_exp = eig_exp_clean[0] / eig_exp_clean[-1]
 
-    # Spectral Bias Ratio (Max / Mean) - Very common in PINN literature
+    # Max / Mean
     bias_van = eig_van[0] / np.mean(eig_van_clean)
     bias_exp = eig_exp[0] / np.mean(eig_exp_clean)
 
@@ -82,7 +82,7 @@ def analyze_ntk():
     print(f"  Condition Num  : {cond_exp:.2e}")
     print(f"  Spectral Bias  : {bias_exp:.2e}")
     print("------------------------------------\n")
-    # 4. Create the 1x2 Plot
+
     plt.figure(figsize=(14, 6))
 
     # --- PLOT 1: Local NTK Diagonal K(x,x) ---
@@ -90,11 +90,11 @@ def analyze_ntk():
     ax1.axvspan(0, 5, color='gray', alpha=0.15, label='Approx. Boundary Layer')
 
     ax1.plot(eta_np, diag_van, 'r-', lw=2.5, label='Vanilla PINN')
-    ax1.plot(eta_np, diag_exp, 'b-', lw=2.5, label='Exp Ansatz (Proposed)')
+    ax1.plot(eta_np, diag_exp, 'b-', lw=2.5, label='Exp Ansatz')
 
     ax1.set_title("Pointwise NTK Diagonal: $\mathbf{K}(\eta, \eta)$ \n(Local Learning Rate)")
     ax1.set_xlabel(r"Similarity Variable ($\eta$)")
-    ax1.set_ylabel(r"$\mathbf{K}(\eta, \eta)$ Magnitude (Log Scale)")
+    ax1.set_ylabel(r"$\mathbf{K}(\eta, \eta)$ Magnitude")
     ax1.set_yscale('log')
     ax1.legend()
 
@@ -103,14 +103,13 @@ def analyze_ntk():
     ax2.semilogy(eig_van, 'ro-', markersize=4, label=f'Vanilla PINN')
     ax2.semilogy(eig_exp, 'bo-', markersize=4, label=f'Exp Ansatz')
 
-    ax2.set_title("NTK Eigenvalue Spectrum \n(Global Optimization Conditioning)")
+    ax2.set_title("NTK Eigenvalue Spectrum")
     ax2.set_xlabel(r"Eigenvalue Index ($i$)")
-    ax2.set_ylabel(r"Eigenvalue $\lambda_i$ (Log Scale)")
+    ax2.set_ylabel(r"Eigenvalue $\lambda_i$")
     ax2.legend()
 
     plt.tight_layout()
-    plt.savefig("figures/ntk_final_analysis.png", dpi=300)
-    print("Saved beautiful plot to figures/ntk_final_analysis.png")
+    plt.savefig("figures/ntk_analysis.png", dpi=300)
     plt.show()
 
 
