@@ -26,10 +26,10 @@ def load_numerical_reference():
     sol = solve_ivp(blasius_system, [0, 10], [0, 0, 0.33206], t_eval=np.linspace(0, 10, 500))
 
     # Create interpolators so we can query the exact numerical truth at any eta on our 2D grid
-    f_true_interp = interp1d(sol.t, sol.y[0], kind='cubic', fill_value="extrapolate")
-    df_true_interp = interp1d(sol.t, sol.y[1], kind='cubic', fill_value="extrapolate")
+    f_ref_interp = interp1d(sol.t, sol.y[0], kind='cubic', fill_value="extrapolate")
+    df_ref_interp = interp1d(sol.t, sol.y[1], kind='cubic', fill_value="extrapolate")
 
-    return f_true_interp, df_true_interp
+    return f_ref_interp, df_ref_interp
 
 
 def plot_error_map():
@@ -38,7 +38,7 @@ def plot_error_map():
     # Load the winning model
     model = ExpAnsatzPINN().to(device)
     try:
-        model.load_state_dict(torch.load("data/linear_ansatz_pinn.pth", map_location=device, weights_only=True))
+        model.load_state_dict(torch.load("data/exp_ansatz_pinn.pth", map_location=device, weights_only=True))
         model.eval()
     except FileNotFoundError:
         print("Model file not found. Please ensure training has been completed.")
@@ -64,20 +64,20 @@ def plot_error_map():
     df_pred = df_pinn.detach().cpu().numpy().reshape(X.shape)
 
     # 3. Get Numerical Reference Truth
-    f_true_interp, df_true_interp = load_numerical_reference()
-    f_true = f_true_interp(eta_grid_clipped)
-    df_true = df_true_interp(eta_grid_clipped)
+    f_ref_interp, df_ref_interp = load_numerical_reference()
+    f_ref = f_ref_interp(eta_grid_clipped)
+    df_ref = df_ref_interp(eta_grid_clipped)
 
     # 4. Reconstruct Velocities
     u_pred = U_inf * df_pred
     v_pred = 0.5 * np.sqrt(nu * U_inf / X) * (eta_grid_clipped * df_pred - f_pred)
 
-    u_true = U_inf * df_true
-    v_true = 0.5 * np.sqrt(nu * U_inf / X) * (eta_grid_clipped * df_true - f_true)
+    u_ref = U_inf * df_ref
+    v_ref = 0.5 * np.sqrt(nu * U_inf / X) * (eta_grid_clipped * df_ref - f_ref)
 
     # 5. Calculate Absolute Errors
-    error_u = np.abs(u_pred - u_true)
-    error_v = np.abs(v_pred - v_true)
+    error_u = np.abs(u_pred - u_ref)
+    error_v = np.abs(v_pred - v_ref)
     delta = 4.9 * np.sqrt(nu * x_vals / U_inf)
 
     # 6. Plotting
@@ -86,7 +86,7 @@ def plot_error_map():
     # Streamwise Error (u)
     cf1 = ax1.contourf(X, Y, error_u, levels=100, cmap='magma')
     ax1.plot(x_vals, delta, 'w--', linewidth=2, label="Boundary Layer Edge ($\delta_{99}$)")
-    ax1.set_title("Absolute Error in Streamwise Velocity $|u_{pred} - u_{true}|$")
+    ax1.set_title("Absolute Error in Streamwise Velocity $|u_{pred} - u_{ref}|$")
     ax1.set_ylabel("$y$ (Vertical Distance)")
     ax1.legend(loc="upper left")
     fig.colorbar(cf1, ax=ax1, label="Error (m/s)")
@@ -94,7 +94,7 @@ def plot_error_map():
     # Transverse Error (v)
     cf2 = ax2.contourf(X, Y, error_v, levels=100, cmap='magma')
     ax2.plot(x_vals, delta, 'w--', linewidth=2)
-    ax2.set_title("Absolute Error in Transverse Velocity $|v_{pred} - v_{true}|$")
+    ax2.set_title("Absolute Error in Transverse Velocity $|v_{pred} - v_{ref}|$")
     ax2.set_xlabel("$x$ (Distance along plate)")
     ax2.set_ylabel("$y$ (Vertical Distance)")
     fig.colorbar(cf2, ax=ax2, label="Error (m/s)")

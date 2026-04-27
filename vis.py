@@ -32,7 +32,7 @@ def plot_ansatz_comparison(models_dict, sol):
     # High-res tensor for smooth plotting and error calculation
     test_eta = torch.tensor(sol.t, dtype=torch.float32).view(-1, 1).to(device).requires_grad_(True)
     eta_plot = test_eta.detach().cpu().numpy()
-    u_true = sol.y[1].reshape(-1, 1)
+    u_ref = sol.y[1].reshape(-1, 1)
 
     plt.figure(figsize=(18, 5))
 
@@ -72,11 +72,11 @@ def plot_ansatz_comparison(models_dict, sol):
     for name, info in models_dict.items():
         _, df_pred, _, _ = get_gradients(info['model'], test_eta)
         u_pred = df_pred.detach().cpu().numpy()
-        error = np.abs(u_pred - u_true)
+        error = np.abs(u_pred - u_ref)
         # Use log scale for error to clearly show the magnitude of difference
         ax3.semilogy(eta_plot, error, color=info['color'], ls=info['ls'], lw=info['lw'], alpha=0.85, label=name)
 
-    ax3.set_title("Absolute Spatial Error $|u_{pred} - u_{true}|$")
+    ax3.set_title("Absolute Spatial Error $|u_{pred} - u_{ref}|$")
     ax3.set_xlabel(r"Similarity Variable ($\eta$)")
     ax3.set_ylabel("Absolute Error (Log Scale)")
     ax3.set_ylim(1e-6, 1e1)
