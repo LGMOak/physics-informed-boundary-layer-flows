@@ -2,7 +2,8 @@ import torch
 import numpy as np
 import matplotlib.pyplot as plt
 from scipy.integrate import solve_ivp
-from blasius_pinn import VanillaPINN, ExpAnsatzPINN, PolynomialAnsatzPINN, get_gradients, SquaredAnsatzPINN
+from blasius_pinn import (VanillaPINN, ExpAnsatzPINN, PolynomialAnsatzPINN,
+                          get_gradients, SquaredAnsatzPINN, ExactAnsatzPINN)
 
 device = torch.device("cuda" if torch.cuda.is_available() else "xpu" if torch.xpu.is_available() else "cpu")
 
@@ -197,6 +198,9 @@ def main():
         # },
         "Exp Ansatz": {
             "class": ExpAnsatzPINN, "file": "exp_ansatz_pinn", "color": "blue", "ls": "-", "lw": 2.5
+        },
+        "Exact Ansatz": {
+            "class": ExactAnsatzPINN, "file": "exact_ansatz_pinn", "color": "purple", "ls": "-.", "lw": 2.5
         }
     }
 
@@ -227,8 +231,8 @@ def main():
     # Generate the unified 1x3 comparison plot
     plot_ansatz_comparison(models_dict, sol)
 
-    if "Exp Ansatz" in models_dict:
-        plot_physical_flow_field(models_dict["Exp Ansatz"]["model"])
+    if "Exact Ansatz" in models_dict:
+        plot_physical_flow_field(models_dict["Exact Ansatz"]["model"])
 
     # Pass the dictionary to the extrapolation plot
     plot_asymptotic_failure(models_dict)

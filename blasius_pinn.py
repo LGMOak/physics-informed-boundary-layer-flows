@@ -69,6 +69,23 @@ class PolynomialAnsatzPINN(nn.Module):
     def forward(self, x):
         return (x ** 2) * self.net(x)
 
+class ExactAnsatzPINN(nn.Module):
+    def __init__(self):
+        super().__init__()
+        self.net = nn.Sequential(
+            nn.Linear(1, 64), nn.Tanh(),
+            nn.Linear(64, 64), nn.Tanh(),
+            nn.Linear(64, 64), nn.Tanh(),
+            nn.Linear(64, 64), nn.Tanh(),
+            nn.Linear(64, 64), nn.Tanh(),
+            nn.Linear(64, 1)
+        )
+
+    def forward(self, x):
+        bg_flow = x - 1.0 + torch.exp(-x)
+        perturbation = torch.square(1.0 - torch.exp(-x)) * self.net(x)
+        return bg_flow + perturbation
+
 
 def get_gradients(model, eta):
     eta.requires_grad_(True)
@@ -125,6 +142,11 @@ def train_model(model, save_name, model_type):
             loss_bc = (df_inf - 1.0) ** 2
             total_loss = loss_ode + loss_bc
 
+        elif model_type == "exact_ansatz":
+            # Hardcodes f(0)=0, df(0)=0, and df(inf)=1.
+            # The network only has to learn the physics!
+            total_loss = loss_ode
+
         total_loss.backward()
         optimiser.step()
         scheduler.step()
@@ -139,7 +161,8 @@ def train_model(model, save_name, model_type):
 
 
 if __name__ == "__main__":
-    train_model(VanillaPINN().to(device), "vanilla_pinn", "vanilla")
-    train_model(PolynomialAnsatzPINN().to(device), "polynomial_ansatz_pinn", "polynomial_ansatz")
-    train_model(ExpAnsatzPINN().to(device), "exp_ansatz_pinn", "exp_ansatz")
-    train_model(SquaredAnsatzPINN().to(device), "square_exp_ansatz_pinn", "square_exp_ansatz")
+    # train_model(VanillaPINN().to(device), "vanilla_pinn", "vanilla")
+    # train_model(PolynomialAnsatzPINN().to(device), "polynomial_ansatz_pinn", "polynomial_ansatz")
+    # train_model(ExpAnsatzPINN().to(device), "exp_ansatz_pinn", "exp_ansatz")
+    # train_model(SquaredAnsatzPINN().to(device), "square_exp_ansatz_pinn", "square_exp_ansatz")
+    train_model(ExactAnsatzPINN().to(device), "exact_ansatz_pinn", "exact_ansatz")

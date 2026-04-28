@@ -3,7 +3,7 @@ import numpy as np
 import matplotlib.pyplot as plt
 from scipy.integrate import solve_ivp
 from scipy.interpolate import interp1d
-from blasius_pinn import ExpAnsatzPINN, get_gradients
+from blasius_pinn import ExactAnsatzPINN, get_gradients
 
 device = torch.device("cuda" if torch.cuda.is_available() else "xpu" if torch.xpu.is_available() else "cpu")
 
@@ -36,9 +36,9 @@ def plot_error_map():
     print("Generating 2D Physical Error Map...")
 
     # Load the winning model
-    model = ExpAnsatzPINN().to(device)
+    model = ExactAnsatzPINN().to(device)
     try:
-        model.load_state_dict(torch.load("data/exp_ansatz_pinn.pth", map_location=device, weights_only=True))
+        model.load_state_dict(torch.load("data/exact_ansatz_pinn.pth", map_location=device, weights_only=True))
         model.eval()
     except FileNotFoundError:
         print("Model file not found. Please ensure training has been completed.")
@@ -100,7 +100,7 @@ def plot_error_map():
     fig.colorbar(cf2, ax=ax2, label="Error (m/s)")
 
     plt.tight_layout()
-    plt.savefig("figures/physical_error_map.png", dpi=300)
+    plt.savefig("figures/exact_physical_error_map.png", dpi=300)
     print("Saved to figures/physical_error_map.png")
     plt.show()
 
