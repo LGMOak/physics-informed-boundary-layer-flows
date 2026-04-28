@@ -20,9 +20,9 @@ def plot_velocity_profiles():
     model = DeepONet()
     try:
         # Load your Self-Adaptive model
-        model.load_state_dict(torch.load('data/pi_deeponet.pth', map_location='cpu'))
+        model.load_state_dict(torch.load('data/fs_deeponet.pth', map_location='cpu'))
     except FileNotFoundError:
-        print("Model data/pi_deeponet.pth not found. Skipping plot.")
+        print("Model data/fs_deeponet.pth not found. Skipping plot.")
         return
     model.eval()
 
@@ -66,8 +66,10 @@ def plot_lambda_distribution():
         print("data/lambda_distribution.npy not found. Skipping plot.")
         return
 
-    # Must match the beta_vals used during training in fs_deeponet.py
-    beta_vals = np.linspace(-0.198838, 4 / 3, 75)
+    # Recreate the 150-point array used during training
+    beta_sep = np.linspace(-0.198838, 0, 100)
+    beta_smooth = np.linspace(0, 4 / 3, 50)
+    beta_vals = np.concatenate([beta_sep, beta_smooth])
 
     plt.figure(figsize=(8, 5))
 
@@ -91,9 +93,9 @@ def plot_parametric_skin_friction():
 
     model_sa = DeepONet()
     try:
-        model_sa.load_state_dict(torch.load('data/pi_deeponet.pth', map_location='cpu'))
+        model_sa.load_state_dict(torch.load('data/fs_deeponet.pth', map_location='cpu'))
     except FileNotFoundError:
-        print("Model data/pi_deeponet.pth not found. Skipping plot.")
+        print("Model data/fs_deeponet.pth not found. Skipping plot.")
         return
     model_sa.eval()
 

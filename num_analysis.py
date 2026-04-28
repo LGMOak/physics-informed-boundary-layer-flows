@@ -45,7 +45,7 @@ def run_benchmark():
     # ==========================================
     print("Evaluating DeepONet...")
     model = DeepONet()
-    model.load_state_dict(torch.load('data/pi_deeponet.pth', map_location='cpu', weights_only=True))
+    model.load_state_dict(torch.load('data/fs_deeponet.pth', map_location='cpu', weights_only=True))
     model.eval()
 
     eta_vals = torch.linspace(0, 10, 100).view(-1, 1).requires_grad_(True)

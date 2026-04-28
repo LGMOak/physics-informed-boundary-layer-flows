@@ -1,105 +1,24 @@
-Training on device: xpu
-Epoch     0 | PDE Loss: 0.277661 | Mean Lambda: 1.0000 | Max Lambda: 1.0000
-Epoch   100 | PDE Loss: 0.154046 | Mean Lambda: 1.0000 | Max Lambda: 1.0000
-Epoch   200 | PDE Loss: 0.141440 | Mean Lambda: 1.0000 | Max Lambda: 1.0000
-Epoch   300 | PDE Loss: 0.069087 | Mean Lambda: 1.0000 | Max Lambda: 1.0000
-Epoch   400 | PDE Loss: 0.063573 | Mean Lambda: 1.0000 | Max Lambda: 1.0000
-Epoch   500 | PDE Loss: 0.060717 | Mean Lambda: 1.0000 | Max Lambda: 1.0000
-Epoch   600 | PDE Loss: 0.149727 | Mean Lambda: 1.4694 | Max Lambda: 1.5825
-Epoch   700 | PDE Loss: 0.252954 | Mean Lambda: 1.7780 | Max Lambda: 2.2792
-Epoch   800 | PDE Loss: 0.414043 | Mean Lambda: 2.1078 | Max Lambda: 2.9460
-Epoch   900 | PDE Loss: 0.623913 | Mean Lambda: 2.4133 | Max Lambda: 3.7017
-Epoch  1000 | PDE Loss: 0.901816 | Mean Lambda: 2.7050 | Max Lambda: 4.4202
-Epoch  1100 | PDE Loss: 1.276255 | Mean Lambda: 3.0310 | Max Lambda: 5.3819
-Epoch  1200 | PDE Loss: 1.680978 | Mean Lambda: 3.3820 | Max Lambda: 6.2090
-Epoch  1300 | PDE Loss: 2.069153 | Mean Lambda: 3.7754 | Max Lambda: 6.8763
-Epoch  1400 | PDE Loss: 2.565924 | Mean Lambda: 4.1667 | Max Lambda: 7.7921
-Epoch  1500 | PDE Loss: 3.113467 | Mean Lambda: 4.5269 | Max Lambda: 8.7615
-Epoch  1600 | PDE Loss: 3.713763 | Mean Lambda: 4.8704 | Max Lambda: 9.7144
-Epoch  1700 | PDE Loss: 4.381448 | Mean Lambda: 5.2157 | Max Lambda: 10.5853
-Epoch  1800 | PDE Loss: 5.067883 | Mean Lambda: 5.6077 | Max Lambda: 11.3870
-Epoch  1900 | PDE Loss: 5.830542 | Mean Lambda: 6.1090 | Max Lambda: 12.1041
-Epoch  2000 | PDE Loss: 6.559868 | Mean Lambda: 6.5346 | Max Lambda: 12.9082
-Epoch  2100 | PDE Loss: 7.330031 | Mean Lambda: 6.9608 | Max Lambda: 13.6522
-Epoch  2200 | PDE Loss: 2.008758 | Mean Lambda: 7.6581 | Max Lambda: 14.3707
-Epoch  2300 | PDE Loss: 6.352717 | Mean Lambda: 8.3140 | Max Lambda: 15.0680
-Epoch  2400 | PDE Loss: 2.188563 | Mean Lambda: 8.9714 | Max Lambda: 15.1822
-Epoch  2500 | PDE Loss: 2.466887 | Mean Lambda: 9.3820 | Max Lambda: 15.1886
-Epoch  2600 | PDE Loss: 2.775205 | Mean Lambda: 9.7890 | Max Lambda: 15.9310
-Epoch  2700 | PDE Loss: 2.891330 | Mean Lambda: 10.1667 | Max Lambda: 16.5978
-Epoch  2800 | PDE Loss: 3.158849 | Mean Lambda: 10.6126 | Max Lambda: 17.1505
-Epoch  2900 | PDE Loss: 6.587828 | Mean Lambda: 11.0480 | Max Lambda: 17.7727
-Epoch  3000 | PDE Loss: 0.249296 | Mean Lambda: 11.4480 | Max Lambda: 17.8381
-Epoch  3100 | PDE Loss: 0.086938 | Mean Lambda: 11.4894 | Max Lambda: 17.8399
-Epoch  3200 | PDE Loss: 0.040009 | Mean Lambda: 11.5036 | Max Lambda: 17.8428
-Epoch  3300 | PDE Loss: 0.026947 | Mean Lambda: 11.5109 | Max Lambda: 17.8487
-Epoch  3400 | PDE Loss: 0.021196 | Mean Lambda: 11.5166 | Max Lambda: 17.8571
-Epoch  3500 | PDE Loss: 0.018224 | Mean Lambda: 11.5217 | Max Lambda: 17.8651
-Epoch  3600 | PDE Loss: 0.016457 | Mean Lambda: 11.5265 | Max Lambda: 17.8727
-Epoch  3700 | PDE Loss: 0.015238 | Mean Lambda: 11.5311 | Max Lambda: 17.8801
-Epoch  3800 | PDE Loss: 0.014309 | Mean Lambda: 11.5357 | Max Lambda: 17.8876
-Epoch  3900 | PDE Loss: 0.013547 | Mean Lambda: 11.5403 | Max Lambda: 17.9020
-Epoch  4000 | PDE Loss: 0.012890 | Mean Lambda: 11.5449 | Max Lambda: 18.1263
-Epoch  4100 | PDE Loss: 0.012402 | Mean Lambda: 11.5496 | Max Lambda: 18.3629
-Epoch  4200 | PDE Loss: 0.011746 | Mean Lambda: 11.5542 | Max Lambda: 18.6057
-Epoch  4300 | PDE Loss: 0.011227 | Mean Lambda: 11.5587 | Max Lambda: 18.8534
-Epoch  4400 | PDE Loss: 0.010731 | Mean Lambda: 11.5633 | Max Lambda: 19.1045
-Epoch  4500 | PDE Loss: 0.010256 | Mean Lambda: 11.5680 | Max Lambda: 19.3576
-Epoch  4600 | PDE Loss: 0.009801 | Mean Lambda: 11.5726 | Max Lambda: 19.6113
-Epoch  4700 | PDE Loss: 0.009366 | Mean Lambda: 11.5772 | Max Lambda: 19.8908
-Epoch  4800 | PDE Loss: 0.009722 | Mean Lambda: 11.5818 | Max Lambda: 20.1714
-Epoch  4900 | PDE Loss: 0.008560 | Mean Lambda: 11.5865 | Max Lambda: 20.4472
-Epoch  5000 | PDE Loss: 0.008191 | Mean Lambda: 11.5911 | Max Lambda: 20.7174
-Epoch  5100 | PDE Loss: 0.007844 | Mean Lambda: 11.5957 | Max Lambda: 20.9817
-Epoch  5200 | PDE Loss: 0.007521 | Mean Lambda: 11.6004 | Max Lambda: 21.2398
-Epoch  5300 | PDE Loss: 0.007219 | Mean Lambda: 11.6051 | Max Lambda: 21.4915
-Epoch  5400 | PDE Loss: 0.006938 | Mean Lambda: 11.6099 | Max Lambda: 21.7368
-Epoch  5500 | PDE Loss: 0.006815 | Mean Lambda: 11.6147 | Max Lambda: 21.9760
-Epoch  5600 | PDE Loss: 0.006441 | Mean Lambda: 11.6196 | Max Lambda: 22.2089
-Epoch  5700 | PDE Loss: 0.006221 | Mean Lambda: 11.6245 | Max Lambda: 22.4360
-Epoch  5800 | PDE Loss: 0.006036 | Mean Lambda: 11.6296 | Max Lambda: 22.6575
-Epoch  5900 | PDE Loss: 0.005832 | Mean Lambda: 11.6347 | Max Lambda: 22.8735
-Epoch  6000 | PDE Loss: 0.005662 | Mean Lambda: 11.6400 | Max Lambda: 23.0843
-Epoch  6100 | PDE Loss: 0.005505 | Mean Lambda: 11.6453 | Max Lambda: 23.2901
-Epoch  6200 | PDE Loss: 0.006042 | Mean Lambda: 11.6508 | Max Lambda: 23.4911
-Epoch  6300 | PDE Loss: 0.005230 | Mean Lambda: 11.6565 | Max Lambda: 23.6875
-Epoch  6400 | PDE Loss: 0.005109 | Mean Lambda: 11.6623 | Max Lambda: 23.8794
-Epoch  6500 | PDE Loss: 0.004998 | Mean Lambda: 11.6682 | Max Lambda: 24.0670
-Epoch  6600 | PDE Loss: 0.004895 | Mean Lambda: 11.6743 | Max Lambda: 24.2505
-Epoch  6700 | PDE Loss: 0.004819 | Mean Lambda: 11.6806 | Max Lambda: 24.4299
-Epoch  6800 | PDE Loss: 0.004714 | Mean Lambda: 11.6871 | Max Lambda: 24.6054
-Epoch  6900 | PDE Loss: 0.004634 | Mean Lambda: 11.6938 | Max Lambda: 24.7769
-Epoch  7000 | PDE Loss: 0.004559 | Mean Lambda: 11.7007 | Max Lambda: 24.9447
-Epoch  7100 | PDE Loss: 0.004524 | Mean Lambda: 11.7078 | Max Lambda: 25.1370
-Epoch  7200 | PDE Loss: 0.004426 | Mean Lambda: 11.7152 | Max Lambda: 25.3328
-Epoch  7300 | PDE Loss: 0.004366 | Mean Lambda: 11.7228 | Max Lambda: 25.5272
-Epoch  7400 | PDE Loss: 0.004310 | Mean Lambda: 11.7307 | Max Lambda: 25.7203
-Epoch  7500 | PDE Loss: 0.004258 | Mean Lambda: 11.7389 | Max Lambda: 25.9119
-Epoch  7600 | PDE Loss: 0.004209 | Mean Lambda: 11.7474 | Max Lambda: 26.1020
-Epoch  7700 | PDE Loss: 0.004162 | Mean Lambda: 11.7561 | Max Lambda: 26.2904
-Epoch  7800 | PDE Loss: 0.004119 | Mean Lambda: 11.7652 | Max Lambda: 26.4771
-Epoch  7900 | PDE Loss: 0.004077 | Mean Lambda: 11.7746 | Max Lambda: 26.6620
-Epoch  8000 | PDE Loss: 0.004039 | Mean Lambda: 11.7843 | Max Lambda: 26.8448
-Epoch  8100 | PDE Loss: 0.004002 | Mean Lambda: 11.7944 | Max Lambda: 27.0256
-Epoch  8200 | PDE Loss: 0.003986 | Mean Lambda: 11.8049 | Max Lambda: 27.2041
-Epoch  8300 | PDE Loss: 0.003935 | Mean Lambda: 11.8157 | Max Lambda: 27.3801
-Epoch  8400 | PDE Loss: 0.003904 | Mean Lambda: 11.8269 | Max Lambda: 27.5536
-Epoch  8500 | PDE Loss: 0.003908 | Mean Lambda: 11.8386 | Max Lambda: 27.7242
-Epoch  8600 | PDE Loss: 0.003846 | Mean Lambda: 11.8506 | Max Lambda: 27.8919
-Epoch  8700 | PDE Loss: 0.003820 | Mean Lambda: 11.8631 | Max Lambda: 28.0563
-Epoch  8800 | PDE Loss: 0.003796 | Mean Lambda: 11.8761 | Max Lambda: 28.2174
-Epoch  8900 | PDE Loss: 0.003770 | Mean Lambda: 11.8895 | Max Lambda: 28.3748
-Epoch  9000 | PDE Loss: 0.003748 | Mean Lambda: 11.9034 | Max Lambda: 28.5284
-Epoch  9100 | PDE Loss: 0.003727 | Mean Lambda: 11.9178 | Max Lambda: 28.6778
-Epoch  9200 | PDE Loss: 0.003706 | Mean Lambda: 11.9328 | Max Lambda: 28.8230
-Epoch  9300 | PDE Loss: 0.003687 | Mean Lambda: 11.9482 | Max Lambda: 28.9731
-Epoch  9400 | PDE Loss: 0.003669 | Mean Lambda: 11.9643 | Max Lambda: 29.1670
-Epoch  9500 | PDE Loss: 0.003652 | Mean Lambda: 11.9809 | Max Lambda: 29.3569
-Epoch  9600 | PDE Loss: 0.003636 | Mean Lambda: 11.9981 | Max Lambda: 29.5426
-Epoch  9700 | PDE Loss: 0.003620 | Mean Lambda: 12.0159 | Max Lambda: 29.7236
-Epoch  9800 | PDE Loss: 0.003607 | Mean Lambda: 12.0343 | Max Lambda: 29.8995
-Epoch  9900 | PDE Loss: 0.003594 | Mean Lambda: 12.0534 | Max Lambda: 30.0701
-Epoch 10000 | PDE Loss: 0.003582 | Mean Lambda: 12.0732 | Max Lambda: 30.2348
-Model saved to data/pi_deeponet.pth
+Training on device: cuda
+Epoch     0 | PDE Loss: 0.000035 | Wall Loss: 0.961030 | Shear Bias: -0.0012 | Mean Lambda: 1.00
+Epoch   500 | PDE Loss: 0.010553 | Wall Loss: 0.000020 | Shear Bias: -0.0426 | Mean Lambda: 1.00
+Epoch  1000 | PDE Loss: 0.002981 | Wall Loss: 0.000029 | Shear Bias: -0.0251 | Mean Lambda: 2.01
+Epoch  1500 | PDE Loss: 0.001723 | Wall Loss: 0.000043 | Shear Bias: -0.0230 | Mean Lambda: 2.54
+Epoch  2000 | PDE Loss: 0.001308 | Wall Loss: 0.000055 | Shear Bias: -0.0222 | Mean Lambda: 2.93
+Epoch  2500 | PDE Loss: 0.001073 | Wall Loss: 0.000055 | Shear Bias: -0.0218 | Mean Lambda: 3.25
+Epoch  3000 | PDE Loss: 0.000838 | Wall Loss: 0.000058 | Shear Bias: -0.0213 | Mean Lambda: 3.53
+Epoch  3500 | PDE Loss: 0.000535 | Wall Loss: 0.000084 | Shear Bias: -0.0208 | Mean Lambda: 3.79
+Epoch  4000 | PDE Loss: 0.000656 | Wall Loss: 0.000057 | Shear Bias: -0.0209 | Mean Lambda: 4.03
+Epoch  4500 | PDE Loss: 0.000578 | Wall Loss: 0.000057 | Shear Bias: -0.0207 | Mean Lambda: 4.27
+Epoch  5000 | PDE Loss: 0.000509 | Wall Loss: 0.000057 | Shear Bias: -0.0206 | Mean Lambda: 4.50
+Epoch  5500 | PDE Loss: 0.000461 | Wall Loss: 0.000050 | Shear Bias: -0.0204 | Mean Lambda: 4.73
+Epoch  6000 | PDE Loss: 0.000309 | Wall Loss: 0.000065 | Shear Bias: -0.0202 | Mean Lambda: 4.94
+Epoch  6500 | PDE Loss: 0.000355 | Wall Loss: 0.000057 | Shear Bias: -0.0203 | Mean Lambda: 5.14
+Epoch  7000 | PDE Loss: 0.000319 | Wall Loss: 0.000058 | Shear Bias: -0.0202 | Mean Lambda: 5.33
+Epoch  7500 | PDE Loss: 0.000289 | Wall Loss: 0.000059 | Shear Bias: -0.0201 | Mean Lambda: 5.52
+Epoch  8000 | PDE Loss: 0.000270 | Wall Loss: 0.000061 | Shear Bias: -0.0201 | Mean Lambda: 5.70
+Epoch  8500 | PDE Loss: 0.000245 | Wall Loss: 0.000062 | Shear Bias: -0.0201 | Mean Lambda: 5.87
+Epoch  9000 | PDE Loss: 0.000250 | Wall Loss: 0.000061 | Shear Bias: -0.0201 | Mean Lambda: 6.04
+Epoch  9500 | PDE Loss: 0.000216 | Wall Loss: 0.000064 | Shear Bias: -0.0200 | Mean Lambda: 6.21
+Epoch 10000 | PDE Loss: 0.000203 | Wall Loss: 0.000064 | Shear Bias: -0.0200 | Mean Lambda: 6.38
+Model saved to data/fs_deeponet.pth
 
-Loss histories saved.

@@ -65,7 +65,7 @@ def train():
 
     loss_history_total = []
 
-    epochs = 10000
+    epochs = 2000
     burnin = 500
     for epoch in range(epochs+1):
         optimiser_theta.zero_grad()
@@ -87,23 +87,23 @@ def train():
         df_wall = torch.autograd.grad(f_wall, tensor_eta_zero, grad_outputs=torch.ones_like(f_wall), create_graph=True)[0]
         ddf_wall = torch.autograd.grad(df_wall, tensor_eta_zero, grad_outputs=torch.ones_like(df_wall), create_graph=True)[0]
 
-        loss_wall = torch.mean(df_wall ** 2)
+        loss_wall = 10*torch.mean(df_wall ** 2)
 
         # Hartree loss terms
         # From below penalty
-        loss_overshoot = torch.mean(torch.relu(df - 1.0) ** 2)
+        loss_overshoot = 5*torch.mean(torch.relu(df - 1.0) ** 2)
 
         # maximise y''(0)
-        mask_neg = (tensor_beta < 0.0).flatten()
-        if mask_neg.any():
-            # Filter the already-computed wall shear stress for negative betas
-            ddf_wall_neg = ddf_wall[mask_neg]
-            # Weighted lightly (0.05) so it guides without overpowering PDE
-            loss_shear = -0.05 * torch.mean(ddf_wall_neg)
-        else:
-            loss_shear = torch.tensor(0.0, device=device)
+        # mask_neg = (tensor_beta < 0.0).flatten()
+        # if mask_neg.any():
+        #     # Filter the already-computed wall shear stress for negative betas
+        #     ddf_wall_neg = ddf_wall[mask_neg]
+        #     # Weighted lightly (0.05) so it guides without overpowering PDE
+        #     loss_shear = -0.05 * torch.mean(ddf_wall_neg)
+        # else:
+        #     loss_shear = torch.tensor(0.0, device=device)
 
-        total_loss = loss_pde + loss_wall + loss_overshoot + loss_shear
+        total_loss = loss_pde + loss_wall + loss_overshoot
         total_loss.backward()
 
         if epoch <= burnin:
@@ -115,14 +115,15 @@ def train():
 
         loss_history_total.append(total_loss.item())
 
-        if epoch % 500 == 0:
+        if epoch % 200 == 0:
             with torch.no_grad():
                 max_lambda = torch.max(lambda_beta).item()
                 mean_lambda = torch.mean(lambda_beta).item()
             print(
                 f"Epoch {epoch:5d} | PDE Loss: {loss_pde.item():.6f} | "
                 f"Wall Loss: {loss_wall.item():.6f} | "
-                f"Shear Bias: {loss_shear.item():.4f} | "
+                f"Overshoot term: {loss_overshoot.item():.4f} | "
+                f"Max Lambda: {max_lambda:.2f} | "
                 f"Mean Lambda: {mean_lambda:.2f}"
             )
 
