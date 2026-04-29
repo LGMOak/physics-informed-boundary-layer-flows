@@ -22,7 +22,7 @@ class VanillaPINN(nn.Module):
         return self.net(x)
 
 
-class ExpAnsatzPINN(nn.Module):
+class ExactAnsatzPINN(nn.Module):
     def __init__(self):
         super().__init__()
         self.net = nn.Sequential(
@@ -35,7 +35,9 @@ class ExpAnsatzPINN(nn.Module):
         )
 
     def forward(self, x):
-        return x - (1.0 - torch.exp(-x)) * self.net(x)
+        bg_flow = x - 1.0 + torch.exp(-x)
+        perturbation = torch.square(1.0 - torch.exp(-x)) * self.net(x)
+        return bg_flow + perturbation
 
 
 def get_gradients(model, eta):
@@ -78,20 +80,8 @@ def train_model(model, save_name, model_type):
             loss_bc = (df_inf - 1.0) ** 2
             total_loss = loss_ode + loss_wall + loss_bc
 
-        elif model_type == "exp_ansatz":
-            # Hardcodes f(0)=0 and df(inf)=1. Must learn df(0)=0.
-            loss_wall = (df0 - 0.0) ** 2
-            total_loss = loss_ode + loss_wall
-
-        elif model_type == "square_exp_ansatz":
-            # Hardcodes f(0)=0 and df(0)=0. Must learn df(inf)=1.
-            loss_bc = (df_inf - 1.0) ** 2
-            total_loss = loss_ode + loss_bc
-
-        elif model_type == "polynomial_ansatz":
-            # Hardcodes f(0)=0 and df(0)=0. Must learn df(inf)=1.
-            loss_bc = (df_inf - 1.0) ** 2
-            total_loss = loss_ode + loss_bc
+        elif model_type == "exact_ansatz":
+            total_loss = loss_ode
 
         total_loss.backward()
         optimiser.step()
@@ -107,5 +97,5 @@ def train_model(model, save_name, model_type):
 
 
 if __name__ == "__main__":
-    train_model(VanillaPINN().to(device), "vanilla_pinn", "vanilla")
-    train_model(ExpAnsatzPINN().to(device), "exp_ansatz_pinn", "exp_ansatz")
+    # train_model(VanillaPINN().to(device), "vanilla_pinn", "vanilla")
+    train_model(ExactAnsatzPINN().to(device), "exact_ansatz_pinn", "exact_ansatz")
