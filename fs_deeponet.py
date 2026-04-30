@@ -34,7 +34,9 @@ class DeepONet(nn.Module):
         # Dot product over latent dimension
         output = torch.sum(b * t, dim=1, keepdim=True) + self.bias
 
-        return y_trunk - (1.0 - torch.exp(-y_trunk)) * output
+        background_flow = y_trunk - 1.0 + torch.exp(-y_trunk)
+
+        return background_flow + ((1.0 - torch.exp(-y_trunk)) ** 2) * output
 
 def train():
     device = torch.device("cuda" if torch.cuda.is_available() else "xpu" if torch.xpu.is_available() else "cpu")
@@ -79,31 +81,20 @@ def train():
         dddf = torch.autograd.grad(ddf, tensor_eta_coloc, grad_outputs=torch.ones_like(ddf), create_graph=True)[0]
 
         # physics residual
-        pde_residual = dddf + f_pred * ddf + tensor_beta * (1.0 - df**2)
-        loss_pde = torch.mean((lambda_beta ** 2) * (pde_residual ** 2))
+        ode_residual = dddf + f_pred * ddf + tensor_beta * (1.0 - df**2)
+        loss_ode = torch.mean((lambda_beta ** 2) * (ode_residual ** 2))
 
-        # BC loss - wall no-slip
-        f_wall = model(tensor_beta, tensor_eta_zero)
-        df_wall = torch.autograd.grad(f_wall, tensor_eta_zero, grad_outputs=torch.ones_like(f_wall), create_graph=True)[0]
-        ddf_wall = torch.autograd.grad(df_wall, tensor_eta_zero, grad_outputs=torch.ones_like(df_wall), create_graph=True)[0]
+        # No BC loss
+        # f_wall = model(tensor_beta, tensor_eta_zero)
+        # df_wall = torch.autograd.grad(f_wall, tensor_eta_zero, grad_outputs=torch.ones_like(f_wall), create_graph=True)[0]
+        # ddf_wall = torch.autograd.grad(df_wall, tensor_eta_zero, grad_outputs=torch.ones_like(df_wall), create_graph=True)[0]
 
-        loss_wall = 10*torch.mean(df_wall ** 2)
+        # loss_wall = 10*torch.mean(df_wall ** 2)
 
-        # Hartree loss terms
-        # From below penalty
+        # Hartree loss term - from below penalty
         loss_overshoot = 5*torch.mean(torch.relu(df - 1.0) ** 2)
 
-        # maximise y''(0)
-        # mask_neg = (tensor_beta < 0.0).flatten()
-        # if mask_neg.any():
-        #     # Filter the already-computed wall shear stress for negative betas
-        #     ddf_wall_neg = ddf_wall[mask_neg]
-        #     # Weighted lightly (0.05) so it guides without overpowering PDE
-        #     loss_shear = -0.05 * torch.mean(ddf_wall_neg)
-        # else:
-        #     loss_shear = torch.tensor(0.0, device=device)
-
-        total_loss = loss_pde + loss_wall + loss_overshoot
+        total_loss = loss_ode + loss_overshoot
         total_loss.backward()
 
         if epoch <= burnin:
@@ -120,8 +111,7 @@ def train():
                 max_lambda = torch.max(lambda_beta).item()
                 mean_lambda = torch.mean(lambda_beta).item()
             print(
-                f"Epoch {epoch:5d} | PDE Loss: {loss_pde.item():.6f} | "
-                f"Wall Loss: {loss_wall.item():.6f} | "
+                f"Epoch {epoch:5d} | ODE Loss: {loss_ode.item():.6f} | "
                 f"Overshoot term: {loss_overshoot.item():.4f} | "
                 f"Max Lambda: {max_lambda:.2f} | "
                 f"Mean Lambda: {mean_lambda:.2f}"
