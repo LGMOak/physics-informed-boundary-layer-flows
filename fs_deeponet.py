@@ -46,7 +46,7 @@ def train():
 
     # generate collocation points
     beta_sep = np.linspace(-0.198838, 0, 100)
-    beta_smooth = np.linspace(0, 4/3, 50)
+    beta_smooth = np.linspace(0, 2, 50)
     beta_vals = np.concatenate([beta_sep, beta_smooth])
     eta_vals = np.linspace(0, 10.0, 200)
 
@@ -83,13 +83,6 @@ def train():
         # physics residual
         ode_residual = dddf + f_pred * ddf + tensor_beta * (1.0 - df**2)
         loss_ode = torch.mean((lambda_beta ** 2) * (ode_residual ** 2))
-
-        # No BC loss
-        # f_wall = model(tensor_beta, tensor_eta_zero)
-        # df_wall = torch.autograd.grad(f_wall, tensor_eta_zero, grad_outputs=torch.ones_like(f_wall), create_graph=True)[0]
-        # ddf_wall = torch.autograd.grad(df_wall, tensor_eta_zero, grad_outputs=torch.ones_like(df_wall), create_graph=True)[0]
-
-        # loss_wall = 10*torch.mean(df_wall ** 2)
 
         # Hartree loss term - from below penalty
         loss_overshoot = 5*torch.mean(torch.relu(df - 1.0) ** 2)
