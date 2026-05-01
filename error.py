@@ -61,7 +61,7 @@ def comprehensive_analysis():
 
     # Ground truth data from Schlichting's Boundary-Layer Theory (Table 8.1)
     beta_vals = np.array([1.0, 0.9, 0.8, 0.7, 0.6, 0.5, 0.4, 0.3, 0.2, 0.1, 0.0, -0.1, -0.198837])
-    alpha_fd = np.array([1.233, 1.178, 1.120, 1.059, 0.996, 0.928, 0.854, 0.775, 0.687, 0.587, 0.470, 0.319, 0.000])
+    alpha_num = np.array([1.233, 1.178, 1.120, 1.059, 0.996, 0.928, 0.854, 0.775, 0.687, 0.587, 0.470, 0.319, 0.000])
 
     alpha_pinn = []
     alpha_scipy = []
@@ -73,7 +73,7 @@ def comprehensive_analysis():
         f"{'Beta':>8} | {'Exact':>12} | {'SciPy':>12} | {'DeepONet':>12} | {'SciPy Err':>10} | {'DeepONet Err':>12}")
     print("-" * 82)
 
-    for b, a_true in zip(beta_vals, alpha_fd):
+    for b, a_true in zip(beta_vals, alpha_num):
         # 1. SciPy Evaluation
         a_scipy = get_scipy_alpha(b)
         err_scipy = abs(a_scipy - a_true) if not np.isnan(a_scipy) else float('inf')
@@ -103,7 +103,7 @@ def comprehensive_analysis():
     fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(13, 5))
 
     # Plot 1: Overlay of Predictions
-    ax1.plot(beta_vals, alpha_fd, 'k-', lw=3, alpha=0.4, label='FD Literature (Exact)')
+    ax1.plot(beta_vals, alpha_num, 'k-', lw=3, alpha=0.4, label='Ground Truth Literature')
     ax1.plot(beta_vals, alpha_scipy, 'b--', lw=2, label='SciPy Numerical')
     ax1.scatter(beta_vals, alpha_pinn, color='red', zorder=5, label='DeepONet Prediction')
     ax1.axvline(0, color='gray', linestyle=':', lw=1)
@@ -119,7 +119,7 @@ def comprehensive_analysis():
     ax2.axvspan(-0.1988, 0, color='red', alpha=0.1, label='Adverse Gradient Region')
     ax2.axvline(-0.1988, color='k', linestyle='--', label='Separation Limit')
     ax2.set_xlabel(r"Pressure Gradient Parameter ($\beta$)")
-    ax2.set_ylabel(r"Absolute Error $| \alpha - \alpha_{FD} |$")
+    ax2.set_ylabel(r"Absolute Error $| \alpha - \alpha_{gt} |$")
     ax2.set_title("Prediction Error Profile")
     ax2.legend()
 
