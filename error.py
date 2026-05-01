@@ -60,8 +60,8 @@ def comprehensive_analysis():
     model.eval()
 
     # Ground truth data from Schlichting's Boundary-Layer Theory (Table 8.1)
-    beta_vals = np.array([1.0, 0.8, 0.6, 0.5, 0.3, 0.0, -0.1, -0.198837])
-    alpha_fd = np.array([1.233, 1.120, 0.996, 0.928, 0.775, 0.470, 0.319, 0.000])
+    beta_vals = np.array([1.0, 0.9, 0.8, 0.7, 0.6, 0.5, 0.4, 0.3, 0.2, 0.1, 0.0, -0.1, -0.198837])
+    alpha_fd = np.array([1.233, 1.178, 1.120, 1.059, 0.996, 0.928, 0.854, 0.775, 0.687, 0.587, 0.470, 0.319, 0.000])
 
     alpha_pinn = []
     alpha_scipy = []
