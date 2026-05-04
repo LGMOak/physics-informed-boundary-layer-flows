@@ -1,6 +1,5 @@
 import numpy as np
 from scipy.integrate import solve_bvp
-import matplotlib.pyplot as plt
 
 def generate_fs_data(beta_values, eta_max=10, num_eta_points=100):
     eta = np.linspace(0, eta_max, num_eta_points)

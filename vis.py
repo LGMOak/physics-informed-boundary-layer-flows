@@ -61,18 +61,16 @@ def plot_loss_history(loss_total, loss_pde, loss_bc):
 
 
 def plot_velocity_profiles(model):
-    """Plots velocity profiles split into two categories: Extremes and Wedges."""
-    plt.figure(figsize=(14, 6))
+    """Plots a clean comparison of 3 distinct flow regimes."""
+    plt.figure(figsize=(8, 6))
 
-    # --- Subplot 1: Extreme Flow Regimes ---
-    plt.subplot(1, 2, 1)
-    extreme_betas = [-0.19, 0.0, 1.0, 4/3]
-    extreme_data = generate_fs_data(extreme_betas)
-    extreme_colors = ['red', 'green', 'blue', 'black']
-    extreme_labels = ['Separation ($\\beta=-0.19$)', 'Blasius ($\\beta=0.0$)', 'Stagnation ($\\beta=1.0$)',
-                      'Backwards ($\\beta=1.333$)']
+    # Pick exactly 3 representative beta values
+    test_betas = [-0.15, 0.0, 1.0]
+    data_list = generate_fs_data(test_betas)
+    colors = ['red', 'green', 'blue']
+    labels = ['Adverse (beta = -0.15)', 'Blasius (beta = 0.0)', 'Forward (beta = 1.0)']
 
-    for i, data in enumerate(extreme_data):
+    for i, data in enumerate(data_list):
         beta_val = data['beta']
         eta_exact = data['eta']
         u_exact = data['u']
@@ -84,50 +82,18 @@ def plot_velocity_profiles(model):
         u_pred_tensor = torch.autograd.grad(f_pred, e_tensor, grad_outputs=torch.ones_like(f_pred))[0]
         u_pred = u_pred_tensor.detach().numpy().flatten()
 
-        plt.plot(eta_exact, u_exact, color=extreme_colors[i], linestyle='-', linewidth=2,
-                 label=f'Exact: {extreme_labels[i]}')
-        plt.plot(eta_exact, u_pred, color=extreme_colors[i], linestyle='--', linewidth=2,
-                 label=f'Pred: {extreme_labels[i]}')
+        # Plot Ground Truth
+        plt.plot(eta_exact, u_exact, color=colors[i], linestyle='-', linewidth=2, label=f'Reference: {labels[i]}')
+        # Plot Prediction
+        plt.plot(eta_exact, u_pred, color=colors[i], linestyle='--', linewidth=2, label=f'PI-DeepONet: {labels[i]}')
 
-    plt.xlabel('$\\eta$')
-    plt.ylabel("$u/U_e$")
-    plt.title('Velocity Profiles: Extreme Regimes')
+    plt.xlabel('Similarity Variable (eta)')
+    plt.ylabel('Velocity Ratio (u/U)')
+    plt.title('Failure of Soft-Constrained PI-DeepONet')
     plt.grid(True, ls="--")
-    # Clean legend: only show exact lines to avoid clutter
-    handles, labels = plt.gca().get_legend_handles_labels()
-    plt.legend(handles[::2], labels[::2], loc='lower right')
 
-    # --- Subplot 2: Standard Wedge Flows ---
-    plt.subplot(1, 2, 2)
-    wedge_betas = [0.333, 0.5, 0.75]
-    wedge_data = generate_fs_data(wedge_betas)
-    wedge_colors = ['purple', 'orange', 'blue']
-    wedge_labels = ['30° Wedge ($\\beta=0.333$)', '45° Wedge ($\\beta=0.5$)', '67.5° Wedge ($\\beta=0.8$)']
-
-    for i, data in enumerate(wedge_data):
-        beta_val = data['beta']
-        eta_exact = data['eta']
-        u_exact = data['u']
-
-        b_tensor = torch.tensor([[beta_val]] * len(eta_exact), dtype=torch.float32)
-        e_tensor = torch.tensor([[e] for e in eta_exact], dtype=torch.float32, requires_grad=True)
-
-        f_pred = model(b_tensor, e_tensor)
-        u_pred_tensor = torch.autograd.grad(f_pred, e_tensor, grad_outputs=torch.ones_like(f_pred))[0]
-        u_pred = u_pred_tensor.detach().numpy().flatten()
-
-        plt.plot(eta_exact, u_exact, color=wedge_colors[i], linestyle='-', linewidth=2,
-                 label=f'Exact: {wedge_labels[i]}')
-        plt.plot(eta_exact, u_pred, color=wedge_colors[i], linestyle='--', linewidth=2,
-                 label=f'Pred: {wedge_labels[i]}')
-
-    plt.xlabel('$\\eta$')
-    plt.ylabel("$u/U_e$")
-    plt.title('Velocity Profiles: Standard Wedges')
-    plt.grid(True, ls="--")
-    handles, labels = plt.gca().get_legend_handles_labels()
-    plt.legend(handles[::2], labels[::2], loc='lower right')
-
+    # Clean, two-column legend
+    plt.legend(ncol=2, loc='lower right', fontsize=9)
     plt.tight_layout()
     plt.savefig('figures/pi_velocity_profiles.png', dpi=300)
     plt.close()

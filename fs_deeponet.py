@@ -1,13 +1,12 @@
 import torch
 import torch.nn as nn
 import numpy as np
-from fs_numerical import generate_fs_data
 
 class DeepONet(nn.Module):
     """
     Data-driven supervised learning
     """
-    def __init__(self, branch_dim=1, trunk_dim=1, hidden_dim=64, p_dim=40):
+    def __init__(self, branch_dim=1, trunk_dim=1, hidden_dim=64, p_dim=5):
         super().__init__()
 
         # Branch Network: Process Beta parameter
@@ -65,7 +64,7 @@ def train():
 
     loss_history_total, loss_history_pde, loss_history_bc = [], [], []
 
-    epochs = 10000
+    epochs = 2000
     for epoch in range(epochs+1):
         optimiser.zero_grad()
 
