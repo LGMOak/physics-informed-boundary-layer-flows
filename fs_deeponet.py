@@ -54,7 +54,7 @@ def train(config, device):
 
     loss_history_total, loss_history_pde, loss_history_bc = [], [], []
 
-    epochs = 10000
+    epochs = 2000
     start_time = time.time()
     for epoch in range(epochs+1):
         optimiser.zero_grad()
