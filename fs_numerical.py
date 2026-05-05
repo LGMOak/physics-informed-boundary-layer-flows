@@ -24,8 +24,9 @@ def generate_fs_data(beta_values, eta_max=10.0, num_eta_points=100):
             res = solve_bvp(ode_bvp, bc_bvp, eta_eval, y_guess_bvp, tol=1e-5)
 
             if res.success:
-                dataset.append({'beta': beta, 'eta': res.x, 'u': res.y[1]})
-                y_guess_bvp = res.y  # Update guess for next positive beta
+                y_exact = res.sol(eta_eval)
+                dataset.append({'beta': beta, 'eta': eta_eval, 'u': y_exact[1]})
+                y_guess_bvp = y_exact  # Update guess for next positive beta
             else:
                 print(f"Warning: solve_bvp failed for beta = {beta}")
 

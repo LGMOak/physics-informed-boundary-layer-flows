@@ -3,7 +3,7 @@ import torch.nn as nn
 import numpy as np
 
 class DeepONet(nn.Module):
-    def __init__(self, branch_dim=32, trunk_dim=128, p_dim=10, ansatz='exp'):
+    def __init__(self, branch_dim=32, trunk_dim=128, p_dim=10, ansatz='exact'):
         super().__init__()
         self.ansatz = ansatz
 
@@ -37,13 +37,18 @@ class DeepONet(nn.Module):
         if self.ansatz == 'poly':
             # Explodes at infinity, relies on network to decay
             return (y_trunk ** 2) * output
-        elif self.ansatz == 'exp':
-            # Bounds growth at infinity smoothly
-            return torch.square(1.0 - torch.exp(-y_trunk)) * output
-        else:
-            raise ValueError("Ansatz must be 'poly' or 'exp'")
+        elif self.ansatz == 'exact':
+            # Exact Boundary Enforcement Ansatz
+            bg_flow = y_trunk - 1.0 + torch.exp(-y_trunk)
+            perturbation = torch.square(1.0 - torch.exp(-y_trunk)) * output
 
-def train(ansatz_type='exp'):
+            return bg_flow + perturbation
+        else:
+            # soft-constrained
+            return output
+
+
+def train(ansatz_type='exact'):
     device = torch.device("cuda" if torch.cuda.is_available() else "xpu" if torch.xpu.is_available() else "cpu")
     print(f"Training on device: {device}")
 
@@ -67,45 +72,52 @@ def train(ansatz_type='exp'):
 
     loss_history_total, loss_history_pde, loss_history_bc = [], [], []
 
-    epochs = 10000
-    for epoch in range(epochs+1):
+
+    epochs = 2000
+    for epoch in range(epochs + 1):
         optimiser.zero_grad()
 
         f_pred = model(tensor_beta, tensor_eta_coloc)
 
-        # autograd derivatives
-        df = torch.autograd.grad(f_pred, tensor_eta_coloc, grad_outputs=torch.ones_like(f_pred), create_graph=True)[0]
+        # Autograd spatial derivatives
+        df = torch.autograd.grad(f_pred, tensor_eta_coloc,
+                                 grad_outputs=torch.ones_like(f_pred), create_graph=True)[0]
         ddf = torch.autograd.grad(df, tensor_eta_coloc, grad_outputs=torch.ones_like(df), create_graph=True)[0]
         dddf = torch.autograd.grad(ddf, tensor_eta_coloc, grad_outputs=torch.ones_like(ddf), create_graph=True)[0]
 
-        # physics residual
-        pde_residual = dddf + f_pred * ddf + tensor_beta * (1.0 - df**2)
-        loss_pde = torch.mean(pde_residual**2)
+        # Physics residual
+        pde_residual = dddf + f_pred * ddf + tensor_beta * (1.0 - df ** 2)
+        loss_ode = torch.mean(pde_residual ** 2)
 
-        # Add no-slip BC back
-        f_wall = model(tensor_beta_bc, tensor_eta_wall)
-        f_eta_wall = torch.autograd.grad(f_wall, tensor_eta_wall, grad_outputs=torch.ones_like(f_wall),
-                                         create_graph=True)[0]
-        loss_wall = torch.mean(f_eta_wall ** 2)
+        if ansatz_type == 'exact':
+            loss = loss_ode
+            loss_bc_val = 0.0
+        else:
+            f_wall = model(tensor_beta_bc, tensor_eta_wall)
+            f_eta_wall = torch.autograd.grad(f_wall, tensor_eta_wall,
+                                             grad_outputs=torch.ones_like(f_wall), create_graph=True)[0]
+            loss_wall = torch.mean(f_wall ** 2) + torch.mean(f_eta_wall ** 2)
 
-        # freestream infinity BC only (eta = 10): f' = 1
-        f_inf = model(tensor_beta_bc, tensor_eta_inf)
-        f_eta_inf = torch.autograd.grad(f_inf, tensor_eta_inf, grad_outputs=torch.ones_like(f_inf), create_graph=True)[
-            0]
-        loss_bc = torch.mean((f_eta_inf - 1.0) ** 2)
+            f_inf = model(tensor_beta_bc, tensor_eta_inf)
+            f_eta_inf = torch.autograd.grad(f_inf, tensor_eta_inf,
+                                            grad_outputs=torch.ones_like(f_inf), create_graph=True)[0]
+            loss_inf = torch.mean((f_eta_inf - 1.0) ** 2)
 
-        loss = loss_pde + loss_bc + loss_wall
+            loss_bc_total = loss_wall + loss_inf
+            loss = loss_ode + 10.0 * loss_bc_total
+            loss_bc_val = loss_bc_total.item()
 
+        # Tracking
         loss_history_total.append(loss.item())
-        loss_history_pde.append(loss_pde.item())
-        loss_history_bc.append(loss_bc.item())
+        loss_history_pde.append(loss_ode.item())
+        loss_history_bc.append(loss_bc_val)
 
         loss.backward()
         optimiser.step()
         scheduler.step()
 
         if epoch % 500 == 0:
-            print(f"Epoch {epoch} | Total: {loss.item():.6f} | PDE: {loss_pde.item():.6f} | BC: {loss_bc.item():.6f}")
+            print(f"Epoch {epoch} | Total: {loss.item():.6e} | PDE: {loss_ode.item():.6e} | BC: {loss_bc_val:.6e}")
 
     save_path = f'data/pi_deeponet_{ansatz_type}.pth'
     torch.save(model.state_dict(), save_path)
@@ -118,5 +130,5 @@ def train(ansatz_type='exp'):
     print("Loss histories saved.")
 
 if __name__ == '__main__':
-    train(ansatz_type='exp')
-    train(ansatz_type='poly')
+    train(ansatz_type='exact')
+    train(ansatz_type='soft')
