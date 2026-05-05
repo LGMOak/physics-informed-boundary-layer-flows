@@ -5,7 +5,7 @@ from scipy.optimize import root_scalar
 
 plt.rcParams.update({'font.size': 12, 'axes.grid': True, 'grid.alpha': 0.5})
 
-def analyze_bifurcation():
+def bifurcation():
     beta_vals = np.linspace(-0.1988, 0.0, 100)
     eta_max = 10.0
 
@@ -46,9 +46,9 @@ def analyze_bifurcation():
     plt.plot(valid_betas_lower, lower_alpha, 'r--', lw=2, label="Lower Branch (Reversed Flow)")
 
     # Mark the bifurcation point
-    plt.plot(-0.1988, 0, 'ko', markersize=8, label="Bifurcation Point (Separation)")
+    plt.plot(-0.1988, 0, 'ko', markersize=8, label="Separation Point")
 
-    plt.title("Falkner-Skan Saddle-Node Bifurcation")
+    plt.title("Falkner-Skan Hartree Limit")
     plt.xlabel(r"Pressure Gradient Parameter ($\beta$)")
     plt.ylabel(r"Wall Shear Stress $\alpha = f''(0)$")
     plt.legend()
@@ -59,4 +59,4 @@ def analyze_bifurcation():
 
 
 if __name__ == '__main__':
-    analyze_bifurcation()
+    bifurcation()
