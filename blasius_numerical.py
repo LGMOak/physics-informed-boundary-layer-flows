@@ -37,6 +37,7 @@ final_sol = solve_ivp(blasius_system, [0,10], [0,0, ff_0], t_eval=eta_span)
 # u/U_inf for f' and scale for v
 f = final_sol.y[0]
 df = final_sol.y[1]
+ddf = final_sol.y[2]
 v_scale = 0.5 * (eta_span * df - f)
 
 # Visualisation
@@ -44,23 +45,23 @@ plt.figure(figsize=(10, 5))
 
 # Plot u/U_inf
 plt.subplot(1, 2, 1)
-plt.plot(df, eta_span, 'b-', label="u / $U_\infty$ (Blasius)")
+plt.plot(df, eta_span, 'b-', label="u / $U$ ")
 plt.axvline(0.99, color='r', linestyle='--', label="99% Boundary Layer")
-plt.ylabel('$\eta$ (Similarity Variable)')
-plt.xlabel('Dimensionless Velocity')
+plt.ylabel('$\eta$')
+plt.xlabel('Velocity')
 plt.title('Horizontal Velocity Profile')
 plt.legend()
 plt.grid(True)
 
-# Plot v component
 plt.subplot(1, 2, 2)
-plt.plot(v_scale, eta_span, 'g-', label="v (Scaled)")
+plt.plot(ddf, eta_span, 'g-', label="$f''(\\eta)$")
 plt.ylabel('$\eta$')
-plt.xlabel('Vertical Velocity Component')
-plt.title('Vertical Velocity Profile')
+plt.xlabel('Velocity Gradient $f\'\'(\\eta)$')
+plt.title('Wall Shear Stress Profile')
 plt.legend()
 plt.grid(True)
 
 plt.tight_layout()
+plt.savefig("figures/numerical.png")
 plt.show()
 
