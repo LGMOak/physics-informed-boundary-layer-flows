@@ -50,11 +50,11 @@ def plot_minimum_eigenvalue():
         _, singular_values, _ = np.linalg.svd(J)
 
         # The minimum eigenvalue of the NTK is the square of the minimum singular value of J
-        min_sv = np.min(singular_values[singular_values > 1e-13])  # Filter float64 noise
+        min_sv = np.max(singular_values[singular_values > 1e-13])  # Filter float64 noise
         lambda_min = min_sv ** 2
 
         min_eigenvalues.append(lambda_min)
-        print(f"β = {beta:7.4f} | Min Eigenvalue (λ_min) = {lambda_min:.3e}")
+        print(f"β = {beta:7.4f} | Max Eigenvalue (λ_max) = {lambda_min:.3e}")
 
     plt.figure(figsize=(10, 6))
     plt.plot(beta_test_vals, min_eigenvalues, 'b-o', linewidth=2, markersize=8)
@@ -64,14 +64,14 @@ def plot_minimum_eigenvalue():
     plt.axvline(-0.1988, color='k', linestyle='--', label='Separation Limit')
 
     plt.yscale('log')
-    plt.title('NTK Minimum Eigenvalue ($\lambda_{min}$)')
+    plt.title('NTK Maximum Eigenvalue ($\lambda_{max}$)')
     plt.xlabel(r'Pressure Gradient Parameter ($\beta$)')
-    plt.ylabel(r'Minimum Eigenvalue $\lambda_{min}$')
+    plt.ylabel(r'Maximum Eigenvalue $\lambda_{max}$')
     plt.legend()
     plt.tight_layout()
 
-    plt.savefig('figures/domain_lambda_min.png', dpi=300)
-    print("\nSaved plot to figures/domain_lambda_min.png")
+    plt.savefig('figures/domain_lambda_max.png', dpi=300)
+    print("\nSaved plot to figures/domain_lambda_max.png")
     plt.show()
 
 
