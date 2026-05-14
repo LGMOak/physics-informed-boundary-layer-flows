@@ -32,19 +32,19 @@ def plot_model_performance(history, sol, model):
     # Plot 1: Convergence of Wall Shear Stress
     plt.subplot(1, 2, 1)
     plt.plot(history, label="PINN f''(0) Prediction")
-    plt.axhline(0.332, color='r', linestyle='--', label="Ground Truth (0.332)")
+    plt.axhline(0.332, color='r', linestyle='--', label="Reference (0.332)")
     plt.title("Convergence of Wall Shear Stress")
     plt.xlabel("Epochs")
-    plt.ylabel("f''(0)")
+    plt.ylabel("$f^{\prime\prime}(0)$")
     plt.legend()
 
     # Plot 2: Velocity Profile Comparison
     plt.subplot(1, 2, 2)
-    plt.plot(sol.t, sol.y[1], 'r--', label="Ground Truth")
+    plt.plot(sol.t, sol.y[1], 'r--', label="Reference")
     plt.plot(eta_plot, u_plot, 'b-', alpha=0.6, label="PINN")
     plt.title("Velocity Profile Comparison")
-    plt.xlabel("eta")
-    plt.ylabel("u / U_inf")
+    plt.xlabel("$\eta$")
+    plt.ylabel("$u/U$")
     plt.legend()
 
     plt.tight_layout()
