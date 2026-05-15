@@ -13,7 +13,7 @@ def load_reference_solution():
     return solve_ivp(blasius_system, [0, 10], [0, 0, 0.33206], t_eval=np.linspace(0, 10, 200))
 
 
-def plot_rff_thesis_figure():
+def plot_rff():
     """Generates the 1x2 empirical failure analysis figure for the thesis."""
 
     plt.figure(figsize=(12, 5))
@@ -29,6 +29,10 @@ def plot_rff_thesis_figure():
     collocation_points = torch.linspace(0, 10, 100).view(-1, 1).requires_grad_(True)
 
     print("Calculating Epoch 0 losses for amplification plot...")
+    std_losses = []
+    empirical_losses = []
+
+    # 1. GATHER ALL DATA FIRST
     for sigma in sigmas_emp:
         sigma_losses = []
         # Average over 10 random initializations to get the Expected Value E[...]
@@ -41,16 +45,29 @@ def plot_rff_thesis_figure():
             loss_ode = torch.mean(residual ** 2).item()
             sigma_losses.append(loss_ode)
 
+        std_losses.append(np.std(sigma_losses) / np.sqrt(10))
         empirical_losses.append(np.mean(sigma_losses))
 
-    # Plot empirical data
-    ax1.loglog(sigmas_emp, empirical_losses, 'ko-', lw=2, label=r"Observed Initial Loss")
 
-    # Plot theoretical reference line (Slope of 6 on log-log scale)
-    # Anchor it to the first empirical point for visual alignment
-    anchor = empirical_losses[0] / (sigmas_emp[0] ** 6)
-    theoretical_line = anchor * (sigmas_emp ** 6)
-    ax1.loglog(sigmas_emp, theoretical_line, 'r--', lw=2, label=r"Predicted $\mathcal{O}(\sigma^6)$ trend")
+    log_sigmas = np.log(sigmas_emp)
+    log_losses = np.log(empirical_losses)
+    coeffs = np.polyfit(log_sigmas, log_losses, 1)
+
+    fitted_exponent = coeffs[0]
+    fitted_intercept = np.exp(coeffs[1])
+
+    print(f"Fitted exponent: {fitted_exponent:.3f} (Theoretical: 6.0)")
+
+    fitted_line = fitted_intercept * (sigmas_emp ** fitted_exponent)
+
+    ax1.loglog(sigmas_emp, empirical_losses, 'ko-', lw=2)
+
+    ax1.loglog(sigmas_emp, fitted_line, 'r--', lw=2, alpha=0.8,
+               label=rf"Fitted Trend ($n={fitted_exponent:.2f}$)")
+
+    # Plot the error bars
+    ax1.errorbar(sigmas_emp, empirical_losses, yerr=std_losses,
+                 fmt='ko', capsize=4, label="Observed Initial Loss")
 
     ax1.set_title("PDE Loss Amplification", fontsize=14)
     ax1.set_xlabel(r"Frequency Scale ($\sigma$)", fontsize=12)
@@ -95,10 +112,10 @@ def plot_rff_thesis_figure():
     ax2.legend(loc='lower right', fontsize=10)
 
     plt.tight_layout()
-    plt.savefig("figures/rff_thesis_figure.png", dpi=300)
-    print("Saved 'figures/rff_thesis_figure.png' successfully.")
+    plt.savefig("figures/rff_figure.png", dpi=300)
+    print("Saved 'figures/rff_figure.png' successfully.")
     plt.show()
 
 
 if __name__ == "__main__":
-    plot_rff_thesis_figure()
+    plot_rff()
