@@ -133,30 +133,28 @@ def plot_local_ntk_diagnostics(model):
     plt.subplot(1, 3, 1)
     plt.plot(eta_np, ntk_diagonal, 'b-', lw=2)
     plt.axvspan(0, 5, color='red', alpha=0.1, label='Approx. Boundary Layer')
-    plt.title("Spatial Convergence Rate: NTK Diagonal $K(\eta,\eta)$\n")
-    plt.xlabel("eta")
-    plt.ylabel("K(eta, eta)")
+    plt.title("Pointwise NTK Diagonal $K(\eta,\eta)$\n")
+    plt.xlabel("$\eta$")
+    plt.ylabel("$K(\eta, \eta)$")
     plt.legend()
     plt.grid(True, alpha=0.5)
 
     # Plot B1: Fastest Learning Mode
     plt.subplot(1, 3, 2)
     plt.plot(eta_np, eigenvectors[:, 0], 'g-', lw=2)
-    plt.title(f"Dominant Spatial Basis Function \n(Eigenvalue = {eigenvalues[0]:.2e})")
-    plt.xlabel("eta")
-    plt.ylabel("Eigenvector Amplitude")
+    plt.title(f"Primary Basis Function \n($\lambda_{1}$ = {eigenvalues[0]:.2e})")
+    plt.xlabel("$\eta$")
+    plt.ylabel("Eigenfunction Value $\phi_{k}(\eta)$")
     plt.grid(True, alpha=0.5)
 
     # Plot B2: Slowest Learning Mode
-    # We take a very small eigenvalue mode (avoiding the absolute last
-    # ones which can be pure numerical noise in overparameterized networks)
-    slow_idx = len(eigenvalues) - 10
+    slow_idx = np.where(eigenvalues > 1e-7)[0][-1]
     plt.subplot(1, 3, 3)
     plt.plot(eta_np, eigenvectors[:, slow_idx], 'r-', lw=1.5)
     plt.axvspan(0, 5, color='red', alpha=0.1)
-    plt.title(f"Minor Spatial Basis Function\n(Eigenvalue = {eigenvalues[slow_idx]:.2e})")
+    plt.title(f"Slowest Converging Basis\n($\lambda_{{{slow_idx}}}$ = {eigenvalues[slow_idx]:.2e})")
     plt.xlabel("eta")
-    plt.ylabel("Eigenvector Amplitude")
+    plt.ylabel("Eigenfunction Value $\phi_{k}(\eta)$")
     plt.grid(True, alpha=0.5)
 
     plt.tight_layout()
