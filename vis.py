@@ -62,8 +62,8 @@ def plot_ansatz_comparison(models_dict, sol):
         ax2.plot(eta_plot, u_pred, color=info['color'], ls=info['ls'], lw=info['lw'], alpha=0.85, label=name)
 
     ax2.set_title("Velocity Profile Comparison")
-    ax2.set_xlabel(r"Similarity Variable ($\eta$)")
-    ax2.set_ylabel(r"Velocity Ratio ($u / U_\infty$)")
+    ax2.set_xlabel(r"$\eta$")
+    ax2.set_ylabel(r"Velocity Ratio ($u / U$)")
     ax2.set_ylim(-0.2, 1.2)
     ax2.legend(loc="lower right")
 
@@ -77,15 +77,15 @@ def plot_ansatz_comparison(models_dict, sol):
         # Use log scale for error to clearly show the magnitude of difference
         ax3.semilogy(eta_plot, error, color=info['color'], ls=info['ls'], lw=info['lw'], alpha=0.85, label=name)
 
-    ax3.set_title("Absolute Spatial Error $|u_{pred} - u_{ref}|$")
-    ax3.set_xlabel(r"Similarity Variable ($\eta$)")
-    ax3.set_ylabel("Absolute Error (Log Scale)")
+    ax3.set_title("Spatial Error $|u_{pred} - u_{ref}|$")
+    ax3.set_xlabel(r"$\eta$")
+    ax3.set_ylabel("Error")
     ax3.set_ylim(1e-6, 1e1)
     ax3.legend(loc="upper right")
 
     plt.tight_layout()
-    plt.savefig("figures/ansatz_comparison_1x3.png", dpi=300)
-    print("Saved figures/ansatz_comparison_1x3.png")
+    plt.savefig("figures/ansatz_comparison.png", dpi=300)
+    print("Saved figures/ansatz_comparison.png")
     plt.close()
 
 
@@ -159,7 +159,7 @@ def plot_asymptotic_failure(models_dict):
 
     # Plot all structural Ansatzes (Skipping Vanilla as it clutters the bottom)
     for name, info in models_dict.items():
-        if name == "Vanilla PINN":
+        if name == "Soft-Constrained PINN":
             continue
 
         _, df_pred, _, _ = get_gradients(info['model'], test_eta)
@@ -187,7 +187,7 @@ def main():
 
     # Dictionary configuration maps to your new blasius_pinn.py names
     models_config = {
-        "Vanilla PINN": {
+        "Soft-Constrained PINN": {
             "class": VanillaPINN, "file": "vanilla_pinn", "color": "red", "ls": "-", "lw": 1.5
         },
         "Polynomial Ansatz": {
@@ -200,7 +200,7 @@ def main():
             "class": ExpAnsatzPINN, "file": "exp_ansatz_pinn", "color": "blue", "ls": "-", "lw": 2.5
         },
         "Exact Ansatz": {
-            "class": ExactAnsatzPINN, "file": "exact_ansatz_pinn", "color": "purple", "ls": "-.", "lw": 2.5
+            "class": ExactAnsatzPINN, "file": "exact_ansatz_pinn", "color": "purple", "ls": "-", "lw": 2.5
         }
     }
 
