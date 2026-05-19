@@ -70,7 +70,7 @@ def analyse_ntk():
     bias_exact = eig_exact[0] / np.mean(eig_exact_clean)
 
     print("\n--- NTK Mathematical Diagnostics ---")
-    print(f"Vanilla PINN Max Eigenvalue: {eig_van[0]:.2e}")
+    print(f"Soft-Constrained PINN Max Eigenvalue: {eig_van[0]:.2e}")
     print(f"Exact Ansatz Max Eigenvalue: {eig_exact[0]:.2e}")
     print("------------------------------------\n")
 
@@ -81,7 +81,7 @@ def analyse_ntk():
 
     ax1 = plt.subplot(1, 2, 1)
     ax1.axvspan(0, 5, color='gray', alpha=0.15, label='Approx. Boundary Layer')
-    ax1.plot(eta_np, diag_van, 'r-', lw=2.5, label='Vanilla PINN')
+    ax1.plot(eta_np, diag_van, 'r-', lw=2.5, label='Soft-Constrained PINN')
     ax1.plot(eta_np, diag_exact, 'b-', lw=2.5, label='Exact Ansatz')
     ax1.set_title("NTK Diagonal: $\mathbf{K}(\eta, \eta)$")
     ax1.set_xlabel(r"Similarity Variable ($\eta$)")
@@ -90,7 +90,7 @@ def analyse_ntk():
     ax1.legend()
 
     ax2 = plt.subplot(1, 2, 2)
-    ax2.semilogy(eig_van, 'ro-', markersize=3, label='Vanilla PINN')
+    ax2.semilogy(eig_van, 'ro-', markersize=3, label='Soft-Constrained PINN')
     ax2.semilogy(eig_exact, 'bo-', markersize=3, label='Exact Ansatz')
     ax2.set_title("NTK Eigenvalue Spectrum")
     ax2.set_xlabel(r"Eigenvalue Index ($i$)")
