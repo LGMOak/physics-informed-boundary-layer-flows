@@ -30,6 +30,8 @@ class DeepONet(nn.Module):
         return (y_trunk ** 2) * output
 
 def train(config, device):
+    torch.manual_seed(101)
+
     model = DeepONet(
         branch_layers=config['b_layers'], branch_width=config['b_width'],
         trunk_layers=config['t_layers'], trunk_width=config['t_width'],
@@ -109,19 +111,21 @@ def main():
     print(f"HPC Node utilizing device: {device}")
 
     experiments = [
-        # Symmetric vs Asymmetric networks
-        {"run_name": "sym_b6x64_t6x64_p40", "b_layers": 6, "b_width": 64, "t_layers": 6, "t_width": 64, "p_dim": 40},
-        {"run_name": "asym_b2x32_t6x128_p40", "b_layers": 2, "b_width": 32, "t_layers": 6, "t_width": 128, "p_dim": 40},
-        {"run_name": "asym_b2x32_t8x128_p40", "b_layers": 2, "b_width": 32, "t_layers": 8, "t_width": 128, "p_dim": 40},
+        {"run_name": "p_sweep_p2", "b_layers": 2, "b_width": 32, "t_layers": 6, "t_width": 64, "p_dim": 2},
+        {"run_name": "p_sweep_p4", "b_layers": 2, "b_width": 32, "t_layers": 6, "t_width": 64, "p_dim": 4},
+        {"run_name": "p_sweep_p6", "b_layers": 2, "b_width": 32, "t_layers": 6, "t_width": 64, "p_dim": 6},
+        {"run_name": "p_sweep_p8", "b_layers": 2, "b_width": 32, "t_layers": 6, "t_width": 64, "p_dim": 8},
+        {"run_name": "p_sweep_p12", "b_layers": 2, "b_width": 32, "t_layers": 6, "t_width": 64, "p_dim": 12},
+        {"run_name": "p_sweep_p16", "b_layers": 2, "b_width": 32, "t_layers": 6, "t_width": 64, "p_dim": 16},
+        {"run_name": "p_sweep_p24", "b_layers": 2, "b_width": 32, "t_layers": 6, "t_width": 64, "p_dim": 24},
 
-        # analysis of p_dim values
-        {"run_name": "asym_b2x32_t6x128_p10", "b_layers": 2, "b_width": 32, "t_layers": 6, "t_width": 128, "p_dim": 10},
-        {"run_name": "asym_b2x32_t6x128_p100", "b_layers": 2, "b_width": 32, "t_layers": 6, "t_width": 128,
-         "p_dim": 100}
+        # --- Asymmetry: fixed p (chosen from sweep above), symmetric vs asymmetric ---
+        {"run_name": "sym_baseline_p5", "b_layers": 6, "b_width": 64, "t_layers": 6, "t_width": 64, "p_dim": 5},
+        {"run_name": "asym_optimal_p5", "b_layers": 2, "b_width": 32, "t_layers": 6, "t_width": 64, "p_dim": 5}
     ]
 
     # Initialise csv
-    csv_filename = "experiment_log.csv"
+    csv_filename = "data/experiment_log.csv"
     file_exists = os.path.isfile(csv_filename)
 
     with open(csv_filename, mode='a', newline='') as csvfile:
@@ -139,7 +143,7 @@ def main():
             # Merge config and metrics to save to CSV
             row_data = {**config, **metrics}
             writer.writerow(row_data)
-            csvfile.flush()  # Ensure it writes to disk immediately in case the HPC job gets killed
+            csvfile.flush()
 
     print("\nAll experiments completed successfully. Check experiment_log.csv.")
 
