@@ -27,7 +27,9 @@ class DeepONet(nn.Module):
 
         # Dot product over latent dimension
         output = torch.sum(b * t, dim=1, keepdim=True) + self.bias
-        return (y_trunk ** 2) * output
+
+        background_flow = (y_trunk - 1.0 + torch.exp(-y_trunk))
+        return background_flow + (1-torch.exp(-y_trunk))**2*output
 
 def train(config, device):
     torch.manual_seed(101)
@@ -54,7 +56,7 @@ def train(config, device):
     tensor_beta_bc = torch.tensor(beta_vals[:, None], dtype=torch.float32).to(device)
     tensor_eta_inf = torch.full_like(tensor_beta_bc, 10.0, requires_grad=True).to(device)
 
-    loss_history_total, loss_history_pde, loss_history_bc = [], [], []
+    loss_history = []
 
     epochs = 2000
     start_time = time.time()
@@ -70,38 +72,28 @@ def train(config, device):
 
         # physics residual
         pde_residual = dddf + f_pred * ddf + tensor_beta * (1.0 - df**2)
-        loss_pde = torch.mean(pde_residual**2)
+        loss_ode = torch.mean(pde_residual**2)
 
-        # freestream infinity BC only (eta = 10): f' = 1
-        f_inf = model(tensor_beta_bc, tensor_eta_inf)
-        f_eta_inf = torch.autograd.grad(f_inf, tensor_eta_inf, grad_outputs=torch.ones_like(f_inf), create_graph=True)[
-            0]
-        loss_bc = torch.mean((f_eta_inf - 1.0) ** 2)
+        loss = loss_ode
 
-        loss = loss_pde + loss_bc
-
-        loss_history_total.append(loss.item())
-        loss_history_pde.append(loss_pde.item())
-        loss_history_bc.append(loss_bc.item())
+        loss_history.append(loss.item())
 
         loss.backward()
         optimiser.step()
         scheduler.step()
 
         if epoch % 500 == 0:
-            print(f"Epoch {epoch} | Total: {loss.item():.6f} | PDE: {loss_pde.item():.6f} | BC: {loss_bc.item():.6f}")
+            print(f"Epoch {epoch} | Total: {loss.item():.6f} | ODE: {loss_ode.item():.6f}")
 
     compute_time = time.time() - start_time
     save_dir = "experiments"
     os.makedirs(save_dir, exist_ok=True)
 
     torch.save(model.state_dict(), f"{save_dir}/{config['run_name']}_model.pth")
-    np.save(f"{save_dir}/{config['run_name']}_loss.npy", loss_history_total)
+    np.save(f"{save_dir}/{config['run_name']}_loss.npy", loss_history)
 
     return {
         "final_total_loss": loss.item(),
-        "final_pde_loss": loss_pde.item(),
-        "final_bc_loss": loss_bc.item(),
         "compute_time_sec": round(compute_time, 2)
     }
 
