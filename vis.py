@@ -1,167 +1,131 @@
 import torch
-import torch.nn as nn
 import numpy as np
-from euler_pinn import EulerPINN
 import matplotlib.pyplot as plt
 from matplotlib.patches import Polygon
+from euler_pinn import EulerPINN, generate_foil_boundary
 
 
-# 2. Geometry generation for the white mask
-def get_joukowsky_polygon(mu_x=-0.1, mu_y=0.0, c=1.0):
+def analytical_velocity(X, Y, mu_x=-0.1, mu_y=0.0, c=1.0, alpha=0.0):
+    Z = X + 1j * Y
+    disc = np.sqrt(Z ** 2 - 4 * c ** 2 + 1e-9j)
+    zeta = np.where(np.abs(0.5 * (Z + disc)) >= np.abs(0.5 * (Z - disc)),
+                    0.5 * (Z + disc), 0.5 * (Z - disc))
+    z0 = mu_x + 1j * mu_y
     R = np.sqrt((c - mu_x) ** 2 + mu_y ** 2)
-    theta = np.linspace(0, 2 * np.pi, 200)
-    zeta = (mu_x + R * np.cos(theta)) + 1j * (mu_y + R * np.sin(theta))
-    z = zeta + (c ** 2 / zeta)
-    return np.column_stack((z.real, z.imag))
+    Gamma = 4 * np.pi * R * np.sin(alpha - np.angle(c - z0))
+
+    V_zeta = (np.exp(-1j * alpha)
+              - np.exp(1j * alpha) * R ** 2 / (zeta - z0) ** 2
+              - 1j * Gamma / (2 * np.pi * (zeta - z0)))
+    dzdz = 1.0 - c ** 2 / zeta ** 2
+
+    is_te = np.abs(zeta - c) < 1e-6
+    V_te = ((2 * np.exp(1j * alpha) * R ** 2 / (c - z0) ** 3 + 1j * Gamma / (2 * np.pi * (c - z0) ** 2))
+            / (2 * c ** 2 / c ** 3))
+    safe = np.where(np.abs(dzdz) < 1e-3, dzdz + 1e-4j, dzdz)
+    V_z = np.where(is_te, V_te, V_zeta / safe)
+
+    return V_z.real, -V_z.imag
 
 
-def plot_results():
-    device = torch.device("cpu")  # Plotting is easier on CPU
+def pinn_inference(model, X, Y):
+    """
+    Directly extracts (u, v, p) from PINN
+    """
+    x_t = torch.tensor(X.ravel(), dtype=torch.float32).view(-1, 1).requires_grad_(True)
+    y_t = torch.tensor(Y.ravel(), dtype=torch.float32).view(-1, 1).requires_grad_(True)
 
-    # Load the model
-    model = EulerPINN().to(device)
-    model.load_state_dict(torch.load('data/euler_pinn.pth', map_location=device, weights_only=True))
+    u, v, p = model(x_t, y_t)
+
+    U = u.detach().numpy().reshape(X.shape)
+    V = v.detach().numpy().reshape(X.shape)
+    P = p.detach().numpy().reshape(X.shape)
+
+    return U, V, P
+
+
+def plot_diagnostics(model_path="data/euler_pinn.pth"):
+    model = EulerPINN()
+    try:
+        model.load_state_dict(torch.load(model_path, map_location="cpu", weights_only=True))
+        print("--- Model Loaded ---")
+    except Exception as e:
+        print(f"Using untrained model: {e}")
     model.eval()
 
-    # Create a dense Cartesian grid for plotting
-    x_coords = np.linspace(-4, 4, 200)
-    y_coords = np.linspace(-3, 3, 200)
-    X, Y = np.meshgrid(x_coords, y_coords)
+    # Grid setup
+    coords = np.linspace(-4, 4, 300)
+    X, Y = np.meshgrid(coords, coords)
 
-    x_tensor = torch.tensor(X.flatten(), dtype=torch.float32).view(-1, 1)
-    y_tensor = torch.tensor(Y.flatten(), dtype=torch.float32).view(-1, 1)
+    # Calculate Analytical Velocities
+    U_a, V_a = analytical_velocity(X, Y)
+    Mag_a = np.sqrt(U_a ** 2 + V_a ** 2)
 
-    # Predict flow field
-    with torch.no_grad():
-        u_pred, v_pred, p_pred = model(x_tensor, y_tensor)
+    # Calculate Analytical Pressure (Bernoulli: P = 0.5 * (1 - V^2))
+    P_a = 0.5 * (1.0 - Mag_a ** 2)
 
-    U = u_pred.numpy().reshape(200, 200)
-    V = v_pred.numpy().reshape(200, 200)
+    # Extract PINN Velocities AND Pressure directly
+    U_p, V_p, P_p = pinn_inference(model, X, Y)
+    Mag_p = np.sqrt(U_p ** 2 + V_p ** 2)
 
-    # 1. Calculate Magnitude FIRST
-    Velocity_Mag = np.sqrt(U ** 2 + V ** 2)
+    # Clip analytical fields to suppress the internal leading-edge singularity
+    Mag_a = np.clip(Mag_a, 0, 2.5)
+    P_a = np.clip(P_a, -2.0, 1.0)
 
-    # 2. Get exact solutions
-    u_exact, v_exact = get_analytical_solution(X, Y)
+    # Calculate Errors
+    Err_V = np.abs(Mag_p - Mag_a)
+    Err_P = np.abs(P_p - P_a)
 
-    # 3. Calculate Absolute L2 Error Field
-    Error = np.sqrt((U - u_exact) ** 2 + (V - v_exact) ** 2)
+    # Mask errors inside the airfoil so they don't blow up the max stats
+    dist_to_nose = np.sqrt((X - (-2.0)) ** 2 + Y ** 2)
+    Err_V[dist_to_nose < 0.1] = 0.0
+    Err_P[dist_to_nose < 0.1] = 0.0
 
-    # 4. Plotting setup: 2x2 grid for better viewing
-    fig, axes = plt.subplots(2, 2, figsize=(14, 10))
-    axes = axes.flatten()  # Flatten the 2x2 array into a 1D list to easily loop over it
+    print("\n--- Error Diagnostics ---")
+    print(f"Max Velocity Error: {np.max(Err_V):.4f}")
+    print(f"Mean Velocity Error: {np.mean(Err_V):.4f}")
+    print(f"Max Pressure Error: {np.max(Err_P):.4f}")
+    print("-------------------------\n")
 
-    # Define the fields and their specific colormaps
-    fields = [
-        (U, 'Predicted U Velocity', 'jet'),
-        (V, 'Predicted V Velocity', 'jet'),
-        (Velocity_Mag, 'Predicted Velocity Magnitude', 'jet'),
-        (Error, 'Absolute Velocity Error vs Analytical', 'hot')
+    airfoil = np.column_stack(generate_foil_boundary(300))
+
+    # Plotting: 2 Rows (Velocity, Pressure), 3 Columns (PINN, Analytical, Error)
+    fig, axes = plt.subplots(2, 3, figsize=(16, 9))
+
+    # Define max/min scales for consistent colorbars
+    v_max = 2.0
+    p_min, p_max = -1.5, 0.5
+    err_max = 1.0
+
+    panels = [
+        # Row 1: Velocity
+        (Mag_p, "PINN |V|", "jet", 0, v_max),
+        (Mag_a, "Analytical |V|", "jet", 0, v_max),
+        (Err_V, "Velocity Error", "hot", 0, err_max),
+        # Row 2: Pressure
+        (P_p, "PINN Pressure (Cp)", "RdBu", p_min, p_max),
+        (P_a, "Analytical Pressure (Cp)", "RdBu", p_min, p_max),
+        (Err_P, "Pressure Error", "hot", 0, err_max),
     ]
 
-    airfoil_coords = get_joukowsky_polygon()
+    for ax, (field, title, cmap, vmin, vmax) in zip(axes.flatten(), panels):
+        cf = ax.contourf(X, Y, field, levels=50, cmap=cmap, vmin=vmin, vmax=vmax)
+        fig.colorbar(cf, ax=ax, fraction=0.046)
 
-    for ax, (field, title, cmap) in zip(axes, fields):
-        contour = ax.contourf(X, Y, field, levels=50, cmap=cmap)
-        fig.colorbar(contour, ax=ax)
+        # Only overlay streamlines on the velocity plots (first 3)
+        if "Velocity" in title or "|V|" in title:
+            ax.streamplot(X, Y, U_p, V_p, density=1.0, color="white", linewidth=0.5, arrowsize=0.5)
 
-        # Add the solid airfoil mask (crucial for hiding the internal math singularities!)
-        poly = Polygon(airfoil_coords, closed=True, facecolor='white', edgecolor='black', linewidth=1.5)
-        ax.add_patch(poly)
-
-        ax.set_title(title)
-        ax.set_xlim([-4, 4])
-        ax.set_ylim([-3, 3])
-        ax.set_aspect('equal')
+        ax.add_patch(Polygon(airfoil, closed=True, facecolor="white", edgecolor="black", lw=1.5, zorder=5))
+        ax.set_title(title, fontweight='bold')
+        ax.set_xlim(-4, 4)
+        ax.set_ylim(-3, 3)
+        ax.set_aspect("equal")
 
     plt.tight_layout()
-    import os
-    os.makedirs('figures', exist_ok=True)
-    plt.savefig('figures/euler_flow_field.png')
-    plt.show()
+    plt.savefig("figures/flow_diagnostics.png", dpi=150)
+    print("Saved figures/flow_diagnostics.png")
 
-
-def plot_conformal_mapping(mu_x=-0.1, mu_y=0.0, c=1.0):
-    """
-    Visualizes the transformation from the cylinder (zeta-plane)
-    to the airfoil (z-plane).
-    """
-    # 1. Define the computational cylinder (zeta-plane)
-    R = np.sqrt((c - mu_x) ** 2 + mu_y ** 2)
-    theta = np.linspace(0, 2 * np.pi, 200)
-
-    zeta = (mu_x + R * np.cos(theta)) + 1j * (mu_y + R * np.sin(theta))
-
-    # 2. Apply the Joukowsky mapping (z-plane)
-    z = zeta + (c ** 2 / zeta)
-
-    # 3. Setup the plots
-    fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(12, 5))
-
-    # Plot Zeta-Plane (Cylinder)
-    ax1.plot(zeta.real, zeta.imag, 'b-', linewidth=2, label='Cylinder Boundary')
-    ax1.plot(mu_x, mu_y, 'ro', label='Center ($\mu_x, \mu_y$)')
-    ax1.plot(c, 0, 'g*', markersize=10, label='Trailing Edge Singularity ($+c$)')
-    ax1.plot(-c, 0, 'y*', markersize=10, label='Leading Edge Singularity ($-c$)')
-    ax1.set_title('Computational Domain ($\zeta$-plane)')
-    ax1.set_xlabel(r'$\chi$ (Real)')
-    ax1.set_ylabel(r'$\eta$ (Imaginary)')
-    ax1.axhline(0, color='black', linewidth=0.5, linestyle='--')
-    ax1.axvline(0, color='black', linewidth=0.5, linestyle='--')
-    ax1.set_aspect('equal')
-    ax1.grid(True, alpha=0.3)
-    ax1.legend(loc='lower left')
-
-    # Plot Z-Plane (Airfoil)
-    ax2.plot(z.real, z.imag, 'b-', linewidth=2, label='Airfoil Boundary')
-    ax2.plot(2 * c, 0, 'g*', markersize=10, label='Trailing Edge Cusp')
-    ax2.set_title('Physical Domain ($z$-plane)')
-    ax2.set_xlabel('$x$')
-    ax2.set_ylabel('$y$')
-    ax2.axhline(0, color='black', linewidth=0.5, linestyle='--')
-    ax2.axvline(0, color='black', linewidth=0.5, linestyle='--')
-    ax2.set_ylim(-1, 1)
-    ax2.set_aspect('equal')
-    ax2.grid(True, alpha=0.3)
-    ax2.legend(loc='lower left')
-
-    plt.suptitle(f'Joukowsky Transformation', fontsize=14)
-    plt.tight_layout()
-    plt.savefig('figures/conformal_mapping.png')
-    plt.show()
-
-
-def get_analytical_solution(X, Y, mu_x=-0.1, mu_y=0.0, c=1.0):
-    """Calculates the exact analytical (u, v) velocity field."""
-    Z = X + 1j * Y
-
-    # Calculate BOTH roots of the inverse mapping
-    root_term = np.sqrt(Z**2 - 4 * c**2 + 1e-10j)
-    zeta_plus = 0.5 * (Z + root_term)
-    zeta_minus = 0.5 * (Z - root_term)
-
-    # For exterior flow, we MUST pick the root with the largest magnitude
-    # np.where lets us choose element-by-element across the 200x200 grid
-    zeta = np.where(np.abs(zeta_plus) > np.abs(zeta_minus), zeta_plus, zeta_minus)
-
-    # Cylinder parameters
-    zeta_0 = mu_x + 1j * mu_y
-    R = np.sqrt((c - mu_x)**2 + mu_y**2)
-
-    # Complex Conjugate Velocity on the cylinder
-    V_zeta = 1.0 - (R**2) / (zeta - zeta_0)**2
-
-    # Mapping derivative dz/dzeta
-    dz_dzeta = 1.0 - (c**2) / zeta**2
-
-    # Physical complex conjugate velocity
-    V_z = V_zeta / dz_dzeta
-
-    u_exact = V_z.real
-    v_exact = -V_z.imag
-
-    return u_exact, v_exact
 
 if __name__ == "__main__":
-    plot_results()
-    plot_conformal_mapping()
+    plot_diagnostics()
