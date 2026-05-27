@@ -2,8 +2,10 @@ import torch
 import numpy as np
 import matplotlib.pyplot as plt
 from matplotlib.patches import Polygon
-from euler_pinn import EulerPINN, generate_foil_boundary
+import os
 
+# Import the refactored model and the new boundary generator
+from euler_pinn import EulerPINN, generate_foil_boundary_with_normals
 
 def analytical_velocity(X, Y, mu_x=-0.1, mu_y=0.0, c=1.0, alpha=0.0):
     Z = X + 1j * Y
@@ -27,7 +29,6 @@ def analytical_velocity(X, Y, mu_x=-0.1, mu_y=0.0, c=1.0, alpha=0.0):
 
     return V_z.real, -V_z.imag
 
-
 def pinn_inference(model, X, Y):
     """
     Directly extracts (u, v, p) from PINN
@@ -42,7 +43,6 @@ def pinn_inference(model, X, Y):
     P = p.detach().numpy().reshape(X.shape)
 
     return U, V, P
-
 
 def plot_diagnostics(model_path="data/euler_pinn.pth"):
     model = EulerPINN()
@@ -87,7 +87,10 @@ def plot_diagnostics(model_path="data/euler_pinn.pth"):
     print(f"Max Pressure Error: {np.max(Err_P):.4f}")
     print("-------------------------\n")
 
-    airfoil = np.column_stack(generate_foil_boundary(300))
+    # Get boundary coordinates for plotting (convert from tensors to numpy)
+    x_b, y_b, _, _ = generate_foil_boundary_with_normals(300)
+    airfoil = np.column_stack((x_b.cpu().detach().numpy().flatten(),
+                               y_b.cpu().detach().numpy().flatten()))
 
     # Plotting: 2 Rows (Velocity, Pressure), 3 Columns (PINN, Analytical, Error)
     fig, axes = plt.subplots(2, 3, figsize=(16, 9))
@@ -122,10 +125,10 @@ def plot_diagnostics(model_path="data/euler_pinn.pth"):
         ax.set_ylim(-3, 3)
         ax.set_aspect("equal")
 
+    os.makedirs('figures', exist_ok=True)
     plt.tight_layout()
     plt.savefig("figures/flow_diagnostics.png", dpi=150)
     print("Saved figures/flow_diagnostics.png")
-
 
 if __name__ == "__main__":
     plot_diagnostics()
