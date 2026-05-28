@@ -1,11 +1,9 @@
 import torch
 import numpy as np
+import os
 import matplotlib.pyplot as plt
 from matplotlib.patches import Polygon
-import os
-
-# Import the refactored model and the new boundary generator
-from euler_pinn import EulerPINN, generate_foil_boundary_with_normals
+from euler_pinn import EulerPINN, generate_foil_boundary
 
 def analytical_velocity(X, Y, mu_x=-0.1, mu_y=0.0, c=1.0, alpha=0.0):
     Z = X + 1j * Y
@@ -76,7 +74,15 @@ def plot_diagnostics(model_path="data/euler_pinn.pth"):
     Err_V = np.abs(Mag_p - Mag_a)
     Err_P = np.abs(P_p - P_a)
 
-    # Mask errors inside the airfoil so they don't blow up the max stats
+    # Mask errors inside the airfoil and singularities so they don't blow up the max stats
+    dist_to_le = np.sqrt((X - (-2.0)) ** 2 + Y ** 2)
+    dist_to_te = np.sqrt((X - 2.0) ** 2 + Y ** 2)
+    mask_radius = 0.15
+    Err_V[dist_to_le < mask_radius] = 0.0
+    Err_V[dist_to_te < mask_radius] = 0.0
+    Err_P[dist_to_le < mask_radius] = 0.0
+    Err_P[dist_to_te < mask_radius] = 0.0
+
     dist_to_nose = np.sqrt((X - (-2.0)) ** 2 + Y ** 2)
     Err_V[dist_to_nose < 0.1] = 0.0
     Err_P[dist_to_nose < 0.1] = 0.0
@@ -88,7 +94,7 @@ def plot_diagnostics(model_path="data/euler_pinn.pth"):
     print("-------------------------\n")
 
     # Get boundary coordinates for plotting (convert from tensors to numpy)
-    x_b, y_b, _, _ = generate_foil_boundary_with_normals(300)
+    x_b, y_b, _, _ = generate_foil_boundary(300)
     airfoil = np.column_stack((x_b.cpu().detach().numpy().flatten(),
                                y_b.cpu().detach().numpy().flatten()))
 
@@ -98,25 +104,25 @@ def plot_diagnostics(model_path="data/euler_pinn.pth"):
     # Define max/min scales for consistent colorbars
     v_max = 2.0
     p_min, p_max = -1.5, 0.5
-    err_max = 1.0
+    err_max = 0.05
 
     panels = [
         # Row 1: Velocity
-        (Mag_p, "PINN |V|", "jet", 0, v_max),
-        (Mag_a, "Analytical |V|", "jet", 0, v_max),
-        (Err_V, "Velocity Error", "hot", 0, err_max),
+        (Mag_p, "PINN Velocity Field", "jet", 0, v_max),
+        (Mag_a, "Analytical Velocity Field", "jet", 0, v_max),
+        (Err_V, "Velocity Error", "viridis", 0, err_max),
         # Row 2: Pressure
-        (P_p, "PINN Pressure (Cp)", "RdBu", p_min, p_max),
-        (P_a, "Analytical Pressure (Cp)", "RdBu", p_min, p_max),
-        (Err_P, "Pressure Error", "hot", 0, err_max),
+        (P_p, "PINN Pressure", "RdBu", p_min, p_max),
+        (P_a, "Analytical Pressure", "RdBu", p_min, p_max),
+        (Err_P, "Pressure Error", "viridis", 0, err_max),
     ]
 
     for ax, (field, title, cmap, vmin, vmax) in zip(axes.flatten(), panels):
-        cf = ax.contourf(X, Y, field, levels=50, cmap=cmap, vmin=vmin, vmax=vmax)
-        fig.colorbar(cf, ax=ax, fraction=0.046)
+        cf = ax.contourf(X, Y, field,levels=np.linspace(vmin, vmax, 50), cmap=cmap, vmin=vmin, vmax=vmax)
+        fig.colorbar(cf, ax=ax, fraction=0.046, format='%.3g')
 
         # Only overlay streamlines on the velocity plots (first 3)
-        if "Velocity" in title or "|V|" in title:
+        if "Velocity Field" in title:
             ax.streamplot(X, Y, U_p, V_p, density=1.0, color="white", linewidth=0.5, arrowsize=0.5)
 
         ax.add_patch(Polygon(airfoil, closed=True, facecolor="white", edgecolor="black", lw=1.5, zorder=5))

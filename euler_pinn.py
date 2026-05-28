@@ -8,39 +8,42 @@ device = torch.device("cuda" if torch.cuda.is_available() else
 print(f"Training on: {device}")
 
 
-# -----------------------------------------------------------------------------
-# 1. Geometry and Collocation Data Generation
-# -----------------------------------------------------------------------------
-
+# Geometry and Collocation Data Generation
 def get_cylinder_radius(mu_x=-0.1, mu_y=0.0, c=1.0):
     return np.sqrt((c - mu_x) ** 2 + mu_y ** 2)
 
 
-def generate_foil_boundary_with_normals(num_points=500, mu_x=-0.1, mu_y=0.0, c=1.0):
+def generate_foil_boundary(num_points=500, mu_x=-0.1, mu_y=0.0, c=1.0):
     """
     Airfoil surface in the z-plane via Joukowsky mapping.
     Also computes the outward-facing normal vectors.
     """
     R = get_cylinder_radius(mu_x, mu_y, c)
     theta = np.linspace(0, 2 * np.pi, num_points, endpoint=False)
+    z0 = mu_x + 1j * mu_y
 
-    # Cylinder plane
-    zeta = (mu_x + R * np.cos(theta)) + 1j * (mu_y + R * np.sin(theta))
+    # Cylinder coordinates in zeta-plane
+    zeta = z0 + R * np.exp(1j * theta)
 
-    # Joukowsky transform (physical plane)
+    # Physical coordinates (Joukowsky transform) in z-plane
     z = zeta + (c ** 2 / zeta)
     x, y = z.real, z.imag
 
-    # Compute tangent and normal vectors via central differences
-    dx = np.gradient(x)
-    dy = np.gradient(y)
-    ds = np.sqrt(dx ** 2 + dy ** 2)
+    dzeta_dtheta = 1j * R * np.exp(1j * theta)
 
-    # Normal vector pointing outward into the fluid
-    nx = dy / ds
-    ny = -dx / ds
+    dz_dzeta = 1.0 - (c ** 2 / zeta ** 2)
 
-    # Convert to PyTorch tensors
+    dz_dtheta = dz_dzeta * dzeta_dtheta
+
+    # Tangent components
+    tx = dz_dtheta.real
+    ty = dz_dtheta.imag
+
+    # Outward normal (rotate tangent 90 degrees clockwise and normalise)
+    mag = np.sqrt(tx ** 2 + ty ** 2) + 1e-6
+    nx = ty / mag
+    ny = -tx / mag
+
     x_b = torch.tensor(x, dtype=torch.float32).view(-1, 1).to(device)
     y_b = torch.tensor(y, dtype=torch.float32).view(-1, 1).to(device)
     nx_b = torch.tensor(nx, dtype=torch.float32).view(-1, 1).to(device)
@@ -49,8 +52,8 @@ def generate_foil_boundary_with_normals(num_points=500, mu_x=-0.1, mu_y=0.0, c=1
     return x_b, y_b, nx_b, ny_b
 
 
-def is_exterior(x, y, mu_x=-0.1, mu_y=0.0, c=1.0, epsilon=0.05):
-    """Returns True if (x,y) lies strictly outside the airfoil + epsilon."""
+def is_exterior(x, y, mu_x=-0.1, mu_y=0.0, c=1.0):
+    """Returns True if (x,y) lies strictly outside the airfoil"""
     Z = x + 1j * y
     disc = np.sqrt(Z ** 2 - 4 * c ** 2 + 1e-9j)
     zp = 0.5 * (Z + disc)
@@ -59,27 +62,23 @@ def is_exterior(x, y, mu_x=-0.1, mu_y=0.0, c=1.0, epsilon=0.05):
 
     R = get_cylinder_radius(mu_x, mu_y, c)
     zeta_0 = mu_x + 1j * mu_y
-    return np.abs(zeta - zeta_0) > (R + epsilon)
+    return np.abs(zeta - zeta_0) > (R + 1e-5)
 
 
-def generate_collocation_points(n_near=5000, n_mid=2000, mu_x=-0.1, mu_y=0.0, c=1.0):
+def generate_collocation_points(n_points=10000, mu_x=-0.1, mu_y=0.0, c=1.0):
     """Samples points strictly in the exterior fluid domain"""
+    xlo, xhi, ylo, yhi = -6.0, 6.0, -6.0, 6.0
 
-    def sample_exterior(n_required, bounds):
-        xlo, xhi, ylo, yhi = bounds
-        x_guess = np.random.uniform(xlo, xhi, n_required * 3)
-        y_guess = np.random.uniform(ylo, yhi, n_required * 3)
+    x_guess = np.random.uniform(xlo, xhi, n_points * 3)
+    y_guess = np.random.uniform(ylo, yhi, n_points * 3)
 
-        valid_mask = is_exterior(x_guess, y_guess, mu_x, mu_y, c)
-        x_valid = x_guess[valid_mask][:n_required]
-        y_valid = y_guess[valid_mask][:n_required]
-        return x_valid, y_valid
+    # only want points that lie in the external ambient space, not in the foil
+    valid_mask = is_exterior(x_guess, y_guess, mu_x, mu_y, c)
+    x_valid = x_guess[valid_mask][:n_points]
+    y_valid = y_guess[valid_mask][:n_points]
 
-    x_near, y_near = sample_exterior(n_near, [-3.0, 3.0, -2.0, 2.0])
-    x_mid, y_mid = sample_exterior(n_mid, [-6.0, 6.0, -6.0, 6.0])
-
-    x_t = torch.tensor(np.concatenate([x_near, x_mid]), dtype=torch.float32).view(-1, 1).to(device)
-    y_t = torch.tensor(np.concatenate([y_near, y_mid]), dtype=torch.float32).view(-1, 1).to(device)
+    x_t = torch.tensor(x_valid, dtype=torch.float32).view(-1, 1).to(device)
+    y_t = torch.tensor(y_valid, dtype=torch.float32).view(-1, 1).to(device)
     return x_t, y_t
 
 
@@ -93,10 +92,6 @@ def generate_farfield(num_points=1000, radius=6.0):
     y_f = torch.tensor(y_f, dtype=torch.float32).view(-1, 1).to(device)
     return x_f, y_f
 
-
-# -----------------------------------------------------------------------------
-# 2. Neural Network
-# -----------------------------------------------------------------------------
 
 class EulerPINN(nn.Module):
     def __init__(self):
@@ -118,10 +113,6 @@ class EulerPINN(nn.Module):
         p_out = 0.0 + raw[:, 2:3]
         return u_out, v_out, p_out
 
-
-# -----------------------------------------------------------------------------
-# 3. Physics & Loss Computation
-# -----------------------------------------------------------------------------
 
 def compute_pde_residuals(model, x, y):
     x.requires_grad_(True)
@@ -146,20 +137,15 @@ def compute_pde_residuals(model, x, y):
 
     return continuity ** 2 + irrotational ** 2 + mom_x ** 2 + mom_y ** 2
 
-
-# -----------------------------------------------------------------------------
-# 4. Training Loop
-# -----------------------------------------------------------------------------
-
 def train():
     model = EulerPINN().to(device)
     optimiser = torch.optim.Adam(model.parameters(), lr=1e-3)
     scheduler = torch.optim.lr_scheduler.ExponentialLR(optimiser, gamma=0.9998)
 
     # Pre-compute fixed datasets
-    x_coloc, y_coloc = generate_collocation_points(n_near=5000, n_mid=2000)
+    x_coloc, y_coloc = generate_collocation_points(n_points=6000)
     x_ff, y_ff = generate_farfield(num_points=1000, radius=6.0)
-    x_bnd, y_bnd, nx_bnd, ny_bnd = generate_foil_boundary_with_normals(num_points=1000)
+    x_bnd, y_bnd, nx_bnd, ny_bnd = generate_foil_boundary(num_points=1000)
 
     # Kutta Condition point (Trailing Edge cusp approximation for c=1.0)
     x_te = torch.tensor([[2.0]], dtype=torch.float32).to(device)
@@ -168,28 +154,28 @@ def train():
     # Ensure output directory exists
     os.makedirs('data', exist_ok=True)
 
-    epochs = 3000
+    epochs = 4000
     for epoch in range(epochs + 1):
         optimiser.zero_grad()
 
-        # 1. PDE Loss (Interior Physics)
+        # Physics Loss
         res_sq = compute_pde_residuals(model, x_coloc, y_coloc)
         loss_pde = torch.mean(res_sq)
 
-        # 2. Boundary Slip Loss (V · n = 0)
+        # Boundary Slip Loss (V · n = 0)
         u_b, v_b, _ = model(x_bnd, y_bnd)
         normal_velocity = u_b * nx_bnd + v_b * ny_bnd
         loss_slip = torch.mean(normal_velocity ** 2)
 
-        # 3. Far-field Boundary Loss (raw network outputs should go to 0)
+        # Far-field Boundary Loss
         u_f, v_f, p_f = model(x_ff, y_ff)
         loss_ff = torch.mean((u_f - 1.0) ** 2 + v_f ** 2 + p_f ** 2)
 
-        # 4. Kutta Condition (Flow leaves trailing edge smoothly)
+        # Kutta Condition (Flow leaves trailing edge smoothly)
         _, v_kutta, _ = model(x_te, y_te)
         loss_kutta = torch.mean(v_kutta ** 2)
 
-        # Total Loss - Notice weights are balanced to 1.0 initially to prevent fighting
+        # Total Loss
         total_loss = loss_pde + loss_slip + loss_ff + loss_kutta
 
         total_loss.backward()
@@ -201,7 +187,7 @@ def train():
                   f"PDE: {loss_pde.item():.5f} | Slip: {loss_slip.item():.5f} | "
                   f"Far-field: {loss_ff.item():.5f} | Kutta: {loss_kutta.item():.5f}")
 
-    # Stage 2: L-BFGS Optimization
+    # L-BFGS Optimisation Stage
     optimiser_lbfgs = torch.optim.LBFGS(
         model.parameters(),
         lr=1.0,
@@ -237,6 +223,7 @@ def train():
         return total_loss
 
     optimiser_lbfgs.step(closure)
+
 
     save_path = 'data/euler_pinn.pth'
     torch.save(model.state_dict(), save_path)
