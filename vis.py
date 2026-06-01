@@ -7,9 +7,9 @@ from euler_pinn import EulerPINN, generate_foil_boundary
 
 def analytical_velocity(X, Y, mu_x=-0.1, mu_y=0.0, c=1.0, alpha=0.0):
     Z = X + 1j * Y
-    disc = np.sqrt(Z ** 2 - 4 * c ** 2 + 1e-9j)
-    zeta = np.where(np.abs(0.5 * (Z + disc)) >= np.abs(0.5 * (Z - disc)),
-                    0.5 * (Z + disc), 0.5 * (Z - disc))
+    Delta = np.sqrt(Z ** 2 - 4 * c ** 2 + 1e-9j)
+    zeta = np.where(np.abs(0.5 * (Z + Delta)) >= np.abs(0.5 * (Z - Delta)),
+                    0.5 * (Z + Delta), 0.5 * (Z - Delta))
     z0 = mu_x + 1j * mu_y
     R = np.sqrt((c - mu_x) ** 2 + mu_y ** 2)
     Gamma = 4 * np.pi * R * np.sin(alpha - np.angle(c - z0))
@@ -17,12 +17,12 @@ def analytical_velocity(X, Y, mu_x=-0.1, mu_y=0.0, c=1.0, alpha=0.0):
     V_zeta = (np.exp(-1j * alpha)
               - np.exp(1j * alpha) * R ** 2 / (zeta - z0) ** 2
               - 1j * Gamma / (2 * np.pi * (zeta - z0)))
-    dzdz = 1.0 - c ** 2 / zeta ** 2
+    dz_dzeta = 1.0 - c ** 2 / zeta ** 2
 
     is_te = np.abs(zeta - c) < 1e-6
     V_te = ((2 * np.exp(1j * alpha) * R ** 2 / (c - z0) ** 3 + 1j * Gamma / (2 * np.pi * (c - z0) ** 2))
             / (2 * c ** 2 / c ** 3))
-    safe = np.where(np.abs(dzdz) < 1e-3, dzdz + 1e-4j, dzdz)
+    safe = np.where(np.abs(dz_dzeta) < 1e-3, dz_dzeta + 1e-4j, dz_dzeta)
     V_z = np.where(is_te, V_te, V_zeta / safe)
 
     return V_z.real, -V_z.imag
@@ -103,7 +103,7 @@ def plot_diagnostics(model_path="data/euler_pinn.pth"):
 
     # Define max/min scales for consistent colorbars
     v_max = 2.0
-    p_min, p_max = -1.5, 0.5
+    p_min, p_max = -1.0, 1.0
     err_max = 0.05
 
     panels = [
@@ -112,8 +112,8 @@ def plot_diagnostics(model_path="data/euler_pinn.pth"):
         (Mag_a, "Analytical Velocity Field", "jet", 0, v_max),
         (Err_V, "Velocity Error", "viridis", 0, err_max),
         # Row 2: Pressure
-        (P_p, "PINN Pressure", "RdBu", p_min, p_max),
-        (P_a, "Analytical Pressure", "RdBu", p_min, p_max),
+        (P_p, "PINN Pressure", "seismic", p_min, p_max),
+        (P_a, "Analytical Pressure", "seismic", p_min, p_max),
         (Err_P, "Pressure Error", "viridis", 0, err_max),
     ]
 
