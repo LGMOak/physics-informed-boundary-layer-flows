@@ -7,194 +7,192 @@ device = torch.device("cuda" if torch.cuda.is_available() else
                       "xpu" if torch.xpu.is_available() else "cpu")
 print(f"Training on: {device}")
 
+
 def get_cylinder_radius(mu_x=-0.1, mu_y=0.0, c=1.0):
     return np.sqrt((c - mu_x) ** 2 + mu_y ** 2)
 
-def generate_dataset(num_bnd=1000, num_coll=12000, num_ff=1000, ff_radius=5.0, mu_x=-0.1, mu_y=0.0, c=1.0):
-    """
-    Generates all training points strictly in the computational zeta-plane
-    """
-    R = get_cylinder_radius(mu_x=mu_x, mu_y=mu_y, c=c)
 
-    # Cylinder Boundary (Surface of the circle)
-    theta = np.linspace(0, 2 * np.pi, num_bnd, endpoint=False)
-    chi_b = mu_x + R * np.cos(theta)
-    eta_b = mu_y + R * np.sin(theta)
+def generate_foil_boundary(num_points=500, mu_x=-0.1, mu_y=0.0, c=1.0):
+    """Generates the physical airfoil boundary and exact normal vectors."""
+    R = get_cylinder_radius(mu_x, mu_y, c)
+    theta = np.linspace(0, 2 * np.pi, num_points, endpoint=False)
+    z0 = mu_x + 1j * mu_y
+    zeta = z0 + R * np.exp(1j * theta)
 
-    # Unit normal vectors pointing outward
-    n_chi_b = np.cos(theta)
-    n_eta_b = np.sin(theta)
+    # Physical coordinates
+    z = zeta + (c ** 2 / zeta)
+    x, y = z.real, z.imag
 
-    # non-uniform collocation points
-    target_glob = num_coll // 3
-    target_near = num_coll - target_glob
+    # analytic normal vectors
+    dz_dzeta = 1.0 - (c ** 2 / zeta ** 2)
+    dzeta_dtheta = 1j * R * np.exp(1j * theta)
+    dz_dtheta = dz_dzeta * dzeta_dtheta
 
-    # Global far field box in computational space
-    chi_glob = np.random.uniform(-6.0, 6.0, target_glob * 2)
-    eta_glob = np.random.uniform(-6.0, 6.0, target_glob * 2)
+    # Tangent vector is dz/dtheta. Normal is rotated 90 degrees (-i)
+    normal_complex = -1j * dz_dtheta
+    nx = normal_complex.real
+    ny = normal_complex.imag
 
-    # Dense sampling right near the cylinder surface
-    r_near = np.random.uniform(R, R + 0.5, target_near * 2)
-    theta_near = np.random.uniform(0, 2 * np.pi, target_near * 2)
-    chi_near = mu_x + r_near * np.cos(theta_near)
-    eta_near = mu_y + r_near * np.sin(theta_near)
+    # Normalise
+    mag = np.sqrt(nx ** 2 + ny ** 2) + 1e-8
+    nx, ny = nx / mag, ny / mag
 
-    chi_guess = np.concatenate([chi_glob, chi_near])
-    eta_guess = np.concatenate([eta_glob, eta_near])
+    to_tensor = lambda arr: torch.tensor(arr, dtype=torch.float32).view(-1, 1).to(device)
+    return to_tensor(x), to_tensor(y), to_tensor(nx), to_tensor(ny)
 
-    # Filter out points that fall inside the cylinder
-    r_check = np.sqrt((chi_guess - mu_x) ** 2 + (eta_guess - mu_y) ** 2)
-    valid_mask = (r_check > R) & (r_check < ff_radius + 1.0)
 
-    chi_c = chi_guess[valid_mask][:num_coll]
-    eta_c = eta_guess[valid_mask][:num_coll]
+def is_exterior(x, y, mu_x=-0.1, mu_y=0.0, c=1.0):
+    Z = x + 1j * y
+    disc = np.sqrt(Z ** 2 - 4 * c ** 2 + 1e-9j)
+    zp = 0.5 * (Z + disc)
+    zm = 0.5 * (Z - disc)
+    zeta = np.where(np.abs(zp) >= np.abs(zm), zp, zm)
+    R = get_cylinder_radius(mu_x, mu_y, c)
+    zeta_0 = mu_x + 1j * mu_y
+    return np.abs(zeta - zeta_0) > (R + 1e-5)
 
-    # Concentric Far-Field Region
-    rings = [(1.5 * ff_radius, 300), (2.0 * ff_radius, 500), (3.0 * ff_radius, num_ff)]
-    ff_points = []
-    for r, n in rings:
-        t = np.linspace(0, 2 * np.pi, n, endpoint=False)
-        ff_points.append((mu_x + r * np.cos(t), mu_y + r * np.sin(t)))
 
-    chi_ff = np.concatenate([p[0] for p in ff_points])
-    eta_ff = np.concatenate([p[1] for p in ff_points])
+def generate_collocation_points(n_points=12000, ff_radius=6.0, mu_x=-0.1, mu_y=0.0, c=1.0):
+    # Over-sample to account for points inside the foil
+    x_rand = np.random.uniform(-ff_radius, ff_radius, n_points * 2)
+    y_rand = np.random.uniform(-ff_radius, ff_radius, n_points * 2)
 
-    to_tensor = lambda array: torch.tensor(array, dtype=torch.float32).view(-1, 1).to(device)
+    mask = is_exterior(x_rand, y_rand, mu_x, mu_y, c)
+    x_ext = x_rand[mask][:n_points]
+    y_ext = y_rand[mask][:n_points]
 
-    return (
-        to_tensor(chi_c), to_tensor(eta_c),
-        to_tensor(chi_ff), to_tensor(eta_ff),
-        to_tensor(chi_b), to_tensor(eta_b), to_tensor(n_chi_b), to_tensor(n_eta_b),
-        R
-    )
+    to_tensor = lambda arr: torch.tensor(arr, dtype=torch.float32).view(-1, 1).to(device)
+    return to_tensor(x_ext), to_tensor(y_ext)
+
+
+def generate_farfield(n_points=1000, radius=6.0):
+    theta = np.linspace(0, 2 * np.pi, n_points, endpoint=False)
+    x = radius * np.cos(theta)
+    y = radius * np.sin(theta)
+    to_tensor = lambda arr: torch.tensor(arr, dtype=torch.float32).view(-1, 1).to(device)
+    return to_tensor(x), to_tensor(y)
+
 
 class EulerPINN(nn.Module):
-    def __init__(self, gamma=0.0, mu_x=-0.1, mu_y=0.0):
+    def __init__(self, gamma=0.0):
         super().__init__()
         self.register_buffer('gamma', torch.tensor(gamma, dtype=torch.float32))
-        self.mu_x = mu_x
-        self.mu_y = mu_y
 
         self.net = nn.Sequential(
-            nn.Linear(2, 64), nn.Tanh(),
-            nn.Linear(64, 64), nn.Tanh(),
-            nn.Linear(64, 64), nn.Tanh(),
-            nn.Linear(64, 2)
+            nn.Linear(2, 64), nn.SiLU(),
+            nn.Linear(64, 64), nn.SiLU(),
+            nn.Linear(64, 64), nn.SiLU(),
+            nn.Linear(64, 64), nn.SiLU(),
+            nn.Linear(64, 64), nn.SiLU(),
+            nn.Linear(64, 3)
         )
 
-    def forward(self, chi, eta):
-        # Coordinates relative to the cylinder center (z0 = mu_x + i*mu_y)
-        dx = chi - self.mu_x
-        dy = eta - self.mu_y
-        r2 = dx ** 2 + dy ** 2 + 1e-8
+    def forward(self, x, y):
+        raw = self.net(torch.cat([x, y], dim=1))
 
-        # Complex Potential Vortex field on the computational circle
-        u_vortex = -(self.gamma / (2 * np.pi)) * dy / r2
-        v_vortex = (self.gamma / (2 * np.pi)) * dx / r2
+        u_out = 1.0 + raw[:, 0:1]
+        v_out = 0.0 + raw[:, 1:2]
+        p_out = 0.0 + raw[:, 2:3]
+        return u_out, v_out, p_out
 
-        # learns the perturbation field
-        raw = self.net(torch.cat([chi, eta], dim=1))
-        u_comp = 1.0 + u_vortex + raw[:, 0:1]
-        v_comp = 0.0 + v_vortex + raw[:, 1:2]
-        return u_comp, v_comp
 
-def compute_pde_residuals(model, chi, eta):
-    chi.requires_grad_(True)
-    eta.requires_grad_(True)
+def compute_pde_residuals(model, x, y):
+    x.requires_grad_(True)
+    y.requires_grad_(True)
+    u, v, p = model(x, y)
 
-    u_c, v_c = model(chi, eta)
+    def grad(f, wrt):
+        return torch.autograd.grad(f, wrt, torch.ones_like(f), create_graph=True)[0]
 
-    u_chi = torch.autograd.grad(u_c, chi, torch.ones_like(u_c), create_graph=True)[0]
-    u_eta = torch.autograd.grad(u_c, eta, torch.ones_like(u_c), create_graph=True)[0]
-    v_chi = torch.autograd.grad(v_c, chi, torch.ones_like(v_c), create_graph=True)[0]
-    v_eta = torch.autograd.grad(v_c, eta, torch.ones_like(v_c), create_graph=True)[0]
+    u_x, u_y = grad(u, x), grad(u, y)
+    v_x, v_y = grad(v, x), grad(v, y)
+    p_x, p_y = grad(p, x), grad(p, y)
 
-    # Continuity & Irrotationality in computational coordinates
-    continuity = u_chi + v_eta
-    irrotational = v_chi - u_eta
+    continuity = u_x + v_y
+    irrotational = v_x - u_y
+    mom_x = u * u_x + v * u_y + p_x
+    mom_y = u * v_x + v * v_y + p_y
 
-    return continuity ** 2 + irrotational ** 2
+    return continuity ** 2 + irrotational ** 2 + mom_x ** 2 + mom_y ** 2
 
-def compute_loss(model, chi_c, eta_c, chi_ff, eta_ff, chi_b, eta_b, n_chi_b, n_eta_b, Gamma_t, lam=1.0):
-    loss_pde = torch.mean(compute_pde_residuals(model, chi_c, eta_c))
 
-    # No-Penetration Condition on the perfect circle manifold
-    u_b, v_b = model(chi_b, eta_b)
-    loss_slip = torch.mean((u_b * n_chi_b + v_b * n_eta_b) ** 2)
+def compute_loss(model, x_coloc, y_coloc, x_ff, y_ff, x_bnd, y_bnd, nx_bnd, ny_bnd, Gamma_t):
+    # 1. PDEs
+    loss_pde = torch.mean(compute_pde_residuals(model, x_coloc, y_coloc))
 
-    # Far-Field Boundary Evaluation
-    u_f, v_f = model(chi_ff, eta_ff)
-    dx_ff = chi_ff - model.mu_x
-    dy_ff = eta_ff - model.mu_y
-    r2_ff = dx_ff ** 2 + dy_ff ** 2 + 1e-8
+    # 2. Slip Condition
+    u_b, v_b, _ = model(x_bnd, y_bnd)
+    loss_slip = torch.mean((u_b * nx_bnd + v_b * ny_bnd) ** 2)
 
-    u_ff_t = 1.0 - (Gamma_t / (2 * torch.pi)) * dy_ff / r2_ff
-    v_ff_t = (Gamma_t / (2 * torch.pi)) * dx_ff / r2_ff
-    loss_ff = torch.mean((u_f - u_ff_t) ** 2 + (v_f - v_ff_t) ** 2)
+    # 3. Far-Field (Vortex Decay)
+    u_f, v_f, p_f = model(x_ff, y_ff)
+    r2_ff = x_ff ** 2 + y_ff ** 2 + 1e-8
+    u_ff_t = 1.0 - (Gamma_t / (2 * torch.pi)) * y_ff / r2_ff
+    v_ff_t = (Gamma_t / (2 * torch.pi)) * x_ff / r2_ff
+    p_ff_t = 0.5 - 0.5 * (u_ff_t ** 2 + v_ff_t ** 2)
 
-    # Global Circulation Line Integral around the cylinder manifold
-    chi_roll = torch.roll(chi_b, -1, 0)
-    eta_roll = torch.roll(eta_b, -1, 0)
-    Gamma_c = torch.sum(u_b * (chi_roll - chi_b) + v_b * (eta_roll - eta_b))
-    loss_circ = (Gamma_c - Gamma_t)**2
+    loss_ff = torch.mean((u_f - u_ff_t) ** 2 + (v_f - v_ff_t) ** 2 + (p_f - p_ff_t) ** 2)
 
-    # Standard fixed weighting baseline (to let gradient conflicts display explicitly)
-    loss_bc = 1.0 * loss_slip + 1.0 * loss_ff + 1.0 * loss_circ
+    # 4. Global Circulation
+    dx = torch.roll(x_bnd, -1, 0) - x_bnd
+    dy = torch.roll(y_bnd, -1, 0) - y_bnd
+    Gamma_pred = torch.sum(u_b * dx + v_b * dy)
+    loss_circ = (Gamma_pred - Gamma_t) ** 2 * 1e-3
 
-    return loss_pde + lam * loss_bc, loss_pde, loss_bc
+    return loss_pde + loss_slip + loss_ff + loss_circ
 
 
 def train(mu_x=-0.1, mu_y=0.0):
     c = 1.0
-    R = get_cylinder_radius(mu_x, mu_y, c)
     alpha = 0.0
+    R = get_cylinder_radius(mu_x, mu_y, c)
+    z0 = mu_x + 1j * mu_y
 
-    # Theoretical target circulation calculation
-    Gamma_phys = 4 * np.pi * R * np.sin(alpha - np.angle(c - (mu_x + 1j * mu_y)))
+    # Corrected Sign: + np.angle ensures negative Gamma (Clockwise rotation / Positive Lift)
+    Gamma_analytical = 4 * np.pi * R * np.sin(alpha + np.angle(1.0 - z0))
+    Gamma_t = torch.tensor(Gamma_analytical, dtype=torch.float32).to(device)
 
-    chi_c, eta_c, chi_ff, eta_ff, chi_b, eta_b, n_chi_b, n_eta_b, R_comp = \
-        generate_dataset(num_bnd=1000, num_coll=12000, num_ff=1000, mu_x=mu_x, mu_y=mu_y, c=c)
+    print(f"\n--- Training Physical Domain: mu_x={mu_x} mu_y={mu_y} ---")
+    print(f"  Target Gamma: {Gamma_analytical:.4f}")
 
-    # Scale calculation for circulation normalization matching physical limits
-    z_bnd_dummy = mu_x + 1j * mu_y + R * np.exp(1j * np.linspace(0, 2 * np.pi, 200))
-    z_phys_dummy = z_bnd_dummy + (c ** 2 / z_bnd_dummy)
-    scale = np.max(z_phys_dummy.real) - np.min(z_phys_dummy.real)
-    Gamma_norm = Gamma_phys / scale
-    Gamma_t = torch.tensor(Gamma_norm, dtype=torch.float32).to(device)
+    x_bnd, y_bnd, nx_bnd, ny_bnd = generate_foil_boundary(1000, mu_x, mu_y, c)
+    x_ff, y_ff = generate_farfield(1000)
+    x_coloc, y_coloc = generate_collocation_points(12000, mu_x=mu_x, mu_y=mu_y, c=c)
 
-    print(f"\n--- Training in Computational Domain: mu_x={mu_x} mu_y={mu_y} ---")
-    print(f"  Cylinder Radius R: {R_comp:.4f} | Target Computational Γ*: {Gamma_norm:.4f}")
-
-    model = EulerPINN(gamma=Gamma_norm, mu_x=mu_x, mu_y=mu_y).to(device)
+    model = EulerPINN(gamma=Gamma_analytical).to(device)
     optimiser = torch.optim.Adam(model.parameters(), lr=1e-3)
 
-    os.makedirs('data', exist_ok=True)
+    epochs = 3000
 
-    epochs = 2000
-    lam = 1.0
+    loss_args = (x_coloc, y_coloc, x_ff, y_ff, x_bnd, y_bnd, nx_bnd, ny_bnd, Gamma_t)
 
     for epoch in range(epochs + 1):
         optimiser.zero_grad()
-        loss, loss_pde, loss_bc = compute_loss(
-            model, chi_c, eta_c, chi_ff, eta_ff, chi_b, eta_b, n_chi_b, n_eta_b, Gamma_t, lam)
+        loss = compute_loss(model, *loss_args)
         loss.backward()
         optimiser.step()
 
         if epoch % 500 == 0:
-            # Monitor surface parameters natively
-            u_b, v_b = model(chi_b, eta_b)
-            slip_err = (u_b * n_chi_b + v_b * n_eta_b).abs().mean().item()
-            chi_roll = torch.roll(chi_b, -1, 0)
-            eta_roll = torch.roll(eta_b, -1, 0)
-            Gamma_c = torch.sum(u_b * (chi_roll - chi_b) + v_b * (eta_roll - eta_b)).item()
+            print(f"Epoch {epoch:5d} | Loss: {loss.item():.6f}")
 
-            print(f"  Epoch {epoch:5d} | Loss: {loss.item():.6f} | pde: {loss_pde.item():.6f} | "
-                  f"slip: {slip_err:.5f} | Γ_c: {Gamma_c:.4f} vs Γ_t: {Gamma_norm:.4f}")
+    print("Starting L-BFGS...")
+    optimiser_lbfgs = torch.optim.LBFGS(model.parameters(), lr=1.0, max_iter=1000, line_search_fn="strong_wolfe")
 
-    path = f'data/euler_pinn_{mu_x}_{mu_y}.pth'
-    torch.save(model.state_dict(), path)
-    print(f"  Saved computational weights successfully to {path}")
+    def closure():
+        optimiser_lbfgs.zero_grad()
+        loss = compute_loss(model, *loss_args)
+        loss.backward()
+        return loss
+
+    optimiser_lbfgs.step(closure)
+
+    final_loss = compute_loss(model, *loss_args)
+    print(f"L-BFGS Final Loss: {final_loss.item():.6f}")
+
+    os.makedirs('data', exist_ok=True)
+    torch.save(model.state_dict(), f'data/euler_pinn_{mu_x}_{mu_y}.pth')
+
 
 if __name__ == "__main__":
-    train(mu_x=-0.1, mu_y=0.0)   # Symmetric case
-    train(mu_x=-0.1, mu_y=0.05)  # Cambered case
+    train(mu_x=-0.1, mu_y=0.0)
+    train(mu_x=-0.1, mu_y=0.05)
