@@ -53,10 +53,9 @@ def is_exterior(x, y, mu_x=-0.1, mu_y=0.0, c=1.0):
 
 
 def generate_collocation_points(n_points=12000, ff_radius=6.0, mu_x=-0.1, mu_y=0.0, c=1.0):
-    # Over-sample to account for points inside the foil
+    """uniform exterior sampling"""
     x_rand = np.random.uniform(-ff_radius, ff_radius, n_points * 2)
     y_rand = np.random.uniform(-ff_radius, ff_radius, n_points * 2)
-
     mask = is_exterior(x_rand, y_rand, mu_x, mu_y, c)
     x_ext = x_rand[mask][:n_points]
     y_ext = y_rand[mask][:n_points]
@@ -74,22 +73,36 @@ def generate_farfield(n_points=1000, radius=6.0):
 
 
 class EulerPINN(nn.Module):
-    def __init__(self, gamma=0.0):
+    def __init__(self, gamma=0.0, input_dim=2, hidden_dim=64, output_dim=3, num_layers=5):
         super().__init__()
         self.register_buffer('gamma', torch.tensor(gamma, dtype=torch.float32))
 
-        self.net = nn.Sequential(
-            nn.Linear(2, 64), nn.SiLU(),
-            nn.Linear(64, 64), nn.SiLU(),
-            nn.Linear(64, 64), nn.SiLU(),
-            nn.Linear(64, 64), nn.SiLU(),
-            nn.Linear(64, 64), nn.SiLU(),
-            nn.Linear(64, 3)
-        )
+        self.phi = nn.Tanh()
+
+        self.m_gate = nn.Linear(input_dim, hidden_dim)
+        self.n_gate = nn.Linear(input_dim, hidden_dim)
+        self.h_init = nn.Linear(input_dim, hidden_dim)
+
+        self.z_layers = nn.ModuleList([
+            nn.Linear(hidden_dim, hidden_dim) for _ in range(num_layers)
+        ])
+        self.last_layer = nn.Linear(hidden_dim, output_dim)
 
     def forward(self, x, y):
-        raw = self.net(torch.cat([x, y], dim=1))
+        inputs = torch.cat([x, y], dim=1)
 
+        # Generate spatial attention masks
+        m = self.phi(self.m_gate(inputs))
+        n = self.phi(self.n_gate(inputs))
+        h = self.phi(self.h_init(inputs))
+
+        for z_layer in self.z_layers:
+            z = self.phi(z_layer(h))
+            h = (1.0 - z) * m + z * n
+
+        raw = self.last_layer(h)
+
+        # Map to physical variables
         u_out = 1.0 + raw[:, 0:1]
         v_out = 0.0 + raw[:, 1:2]
         p_out = 0.0 + raw[:, 2:3]
@@ -142,13 +155,53 @@ def compute_loss(model, x_coloc, y_coloc, x_ff, y_ff, x_bnd, y_bnd, nx_bnd, ny_b
     return loss_pde + loss_slip + loss_ff + loss_circ
 
 
+def sample_points(model, x_coloc, y_coloc, mu_x, mu_y, c,
+                   n_replace=1500, n_candidate_pool=20000, ff_radius=6.0,
+                   protected_frac=0.5):
+    """
+    Sample points with a protected reserve to protect distribution and convergence
+    """
+    model.eval()
+    n_total = x_coloc.shape[0]
+    n_protected = int(n_total * protected_frac)
+
+    # Score the current adaptive fraction
+    x_adapt = x_coloc[n_protected:].clone().requires_grad_(True)
+    y_adapt = y_coloc[n_protected:].clone().requires_grad_(True)
+    current_res = compute_pde_residuals(model, x_adapt, y_adapt).detach().squeeze()
+
+    # Candidate pool spans the domain
+    x_rand = np.random.uniform(-ff_radius, ff_radius, n_candidate_pool * 2)
+    y_rand = np.random.uniform(-ff_radius, ff_radius, n_candidate_pool * 2)
+    mask = is_exterior(x_rand, y_rand, mu_x, mu_y, c)
+    x_cand = torch.tensor(x_rand[mask][:n_candidate_pool], dtype=torch.float32).view(-1, 1).to(device)
+    y_cand = torch.tensor(y_rand[mask][:n_candidate_pool], dtype=torch.float32).view(-1, 1).to(device)
+
+    x_cand_g = x_cand.clone().requires_grad_(True)
+    y_cand_g = y_cand.clone().requires_grad_(True)
+    cand_res = compute_pde_residuals(model, x_cand_g, y_cand_g).detach().squeeze()
+
+    n_adapt = n_total - n_protected
+    n_keep = n_adapt - n_replace
+    keep_idx = torch.argsort(current_res)[:n_keep]
+    add_idx = torch.argsort(cand_res, descending=True)[:n_replace]
+
+    x_protected = x_coloc[:n_protected]
+    y_protected = y_coloc[:n_protected]
+
+    x_new = torch.cat([x_protected, x_coloc[n_protected:][keep_idx], x_cand[add_idx]], dim=0)
+    y_new = torch.cat([y_protected, y_coloc[n_protected:][keep_idx], y_cand[add_idx]], dim=0)
+
+    model.train()
+    return x_new.detach(), y_new.detach()
+
+
 def train(mu_x=-0.1, mu_y=0.0):
     c = 1.0
     alpha = 0.0
     R = get_cylinder_radius(mu_x, mu_y, c)
     z0 = mu_x + 1j * mu_y
 
-    # Corrected Sign: + np.angle ensures negative Gamma (Clockwise rotation / Positive Lift)
     Gamma_analytical = 4 * np.pi * R * np.sin(alpha + np.angle(1.0 - z0))
     Gamma_t = torch.tensor(Gamma_analytical, dtype=torch.float32).to(device)
 
@@ -159,38 +212,51 @@ def train(mu_x=-0.1, mu_y=0.0):
     x_ff, y_ff = generate_farfield(1000)
     x_coloc, y_coloc = generate_collocation_points(12000, mu_x=mu_x, mu_y=mu_y, c=c)
 
+    protected_frac = 0.5
+    n_protected = int(x_coloc.shape[0] * protected_frac)
+
     model = EulerPINN(gamma=Gamma_analytical).to(device)
     optimiser = torch.optim.Adam(model.parameters(), lr=1e-3)
 
     epochs = 3000
-
-    loss_args = (x_coloc, y_coloc, x_ff, y_ff, x_bnd, y_bnd, nx_bnd, ny_bnd, Gamma_t)
+    sample_start = 1500
+    sample_interval = 500
 
     for epoch in range(epochs + 1):
         optimiser.zero_grad()
-        loss = compute_loss(model, *loss_args)
+        loss = compute_loss(model, x_coloc, y_coloc, x_ff, y_ff, x_bnd, y_bnd, nx_bnd, ny_bnd, Gamma_t)
         loss.backward()
         optimiser.step()
 
         if epoch % 500 == 0:
             print(f"Epoch {epoch:5d} | Loss: {loss.item():.6f}")
 
+        if sample_start <= epoch < epochs and epoch % sample_interval == 0:
+            x_coloc, y_coloc = sample_points(model, x_coloc, y_coloc, mu_x, mu_y, c, n_replace=1000,
+                                             protected_frac=protected_frac)
+
     print("Starting L-BFGS...")
     optimiser_lbfgs = torch.optim.LBFGS(model.parameters(), lr=1.0, max_iter=1000, line_search_fn="strong_wolfe")
 
     def closure():
         optimiser_lbfgs.zero_grad()
-        loss = compute_loss(model, *loss_args)
+        loss = compute_loss(model, x_coloc, y_coloc, x_ff, y_ff, x_bnd, y_bnd, nx_bnd, ny_bnd, Gamma_t)
         loss.backward()
         return loss
 
     optimiser_lbfgs.step(closure)
 
-    final_loss = compute_loss(model, *loss_args)
+    final_loss = compute_loss(model, x_coloc, y_coloc, x_ff, y_ff, x_bnd, y_bnd, nx_bnd, ny_bnd, Gamma_t)
     print(f"L-BFGS Final Loss: {final_loss.item():.6f}")
 
     os.makedirs('data', exist_ok=True)
     torch.save(model.state_dict(), f'data/euler_pinn_{mu_x}_{mu_y}.pth')
+
+    np.savez(f'data/coloc_points_{mu_x}_{mu_y}.npz',
+             x=x_coloc.detach().cpu().numpy().flatten(),
+             y=y_coloc.detach().cpu().numpy().flatten(),
+             n_protected=n_protected)
+    print(f"Saved final collocation points: data/coloc_points_{mu_x}_{mu_y}.npz")
 
 
 if __name__ == "__main__":

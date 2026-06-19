@@ -68,7 +68,7 @@ def validate_model(mu_x=-0.1, mu_y=0.0, c=1.0, experiment_name="Baseline"):
 
     # Plot Cp
     fig, ax = plt.subplots(figsize=(11, 6))
-    ax.set_title(f'Surface Pressure Coefficient ($C_p$) | mu_y={mu_y} | {experiment_name}', fontsize=14)
+    ax.set_title(f'Surface Pressure Coefficient ($C_p$) | mu_y={mu_y}', fontsize=14)
 
     ax.plot(s_upper, cp_a_upper, 'k-',  linewidth=2, label='Analytical (Upper)')
     ax.plot(s_lower, cp_a_lower, 'k--', linewidth=2, label='Analytical (Lower)')
@@ -82,7 +82,7 @@ def validate_model(mu_x=-0.1, mu_y=0.0, c=1.0, experiment_name="Baseline"):
                 fontsize=9, color='gray')
 
     ax.invert_yaxis()
-    ax.set_xlabel('Normalised Arc Length  (LE → TE, both surfaces)', fontsize=11)
+    ax.set_xlabel('Normalised Arc Length', fontsize=11)
     ax.set_ylabel('$C_p$', fontsize=12)
     ax.grid(True, linestyle='--', alpha=0.5)
     ax.legend()
