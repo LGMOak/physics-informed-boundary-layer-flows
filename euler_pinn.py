@@ -12,7 +12,7 @@ def get_cylinder_radius(mu_x=-0.1, mu_y=0.0, c=1.0):
     return np.sqrt((c - mu_x) ** 2 + mu_y ** 2)
 
 
-def generate_foil_boundary(num_points=500, mu_x=-0.1, mu_y=0.0, c=1.0):
+def generate_foil_boundary(num_points=1000, mu_x=-0.1, mu_y=0.0, c=1.0):
     """Generates the physical airfoil boundary and exact normal vectors."""
     R = get_cylinder_radius(mu_x, mu_y, c)
     theta = np.linspace(0, 2 * np.pi, num_points, endpoint=False)
@@ -53,9 +53,13 @@ def is_exterior(x, y, mu_x=-0.1, mu_y=0.0, c=1.0):
 
 
 def generate_collocation_points(n_points=12000, ff_radius=6.0, mu_x=-0.1, mu_y=0.0, c=1.0):
-    """uniform exterior sampling"""
-    x_rand = np.random.uniform(-ff_radius, ff_radius, n_points * 2)
-    y_rand = np.random.uniform(-ff_radius, ff_radius, n_points * 2)
+    """radial uniform exterior sampling on disk minus foil inerior"""
+    n_draw = int(n_points * 1.25) # oversample slightly
+    r = ff_radius * np.sqrt(np.random.uniform(0.0, 1.0, n_draw))
+    theta = np.random.uniform(0, 2*np.pi, n_draw)
+    x_rand = r * np.cos(theta)
+    y_rand = r * np.sin(theta)
+
     mask = is_exterior(x_rand, y_rand, mu_x, mu_y, c)
     x_ext = x_rand[mask][:n_points]
     y_ext = y_rand[mask][:n_points]
@@ -64,7 +68,7 @@ def generate_collocation_points(n_points=12000, ff_radius=6.0, mu_x=-0.1, mu_y=0
     return to_tensor(x_ext), to_tensor(y_ext)
 
 
-def generate_farfield(n_points=1000, radius=6.0):
+def generate_farfield(n_points=1000, radius=6):
     theta = np.linspace(0, 2 * np.pi, n_points, endpoint=False)
     x = radius * np.cos(theta)
     y = radius * np.sin(theta)
@@ -149,8 +153,13 @@ def compute_loss(model, x_coloc, y_coloc, x_ff, y_ff, x_bnd, y_bnd, nx_bnd, ny_b
     # 4. Global Circulation
     dx = torch.roll(x_bnd, -1, 0) - x_bnd
     dy = torch.roll(y_bnd, -1, 0) - y_bnd
-    Gamma_pred = torch.sum(u_b * dx + v_b * dy)
-    loss_circ = (Gamma_pred - Gamma_t) ** 2 * 1e-3
+
+    # trapezoidal
+    u_avg = 0.5 * (u_b + torch.roll(u_b, -1, 0))
+    v_avg = 0.5 * (v_b + torch.roll(v_b, -1, 0))
+    Gamma_pred = torch.sum(u_avg * dx + v_avg * dy)
+
+    loss_circ = (Gamma_pred - Gamma_t) ** 2 * 0.1
 
     return loss_pde + loss_slip + loss_ff + loss_circ
 
@@ -159,7 +168,7 @@ def sample_points(model, x_coloc, y_coloc, mu_x, mu_y, c,
                    n_replace=1500, n_candidate_pool=20000, ff_radius=6.0,
                    protected_frac=0.5):
     """
-    Sample points with a protected reserve to protect distribution and convergence
+    Sample points with a protected reserve to retain distribution and convergence
     """
     model.eval()
     n_total = x_coloc.shape[0]
@@ -171,9 +180,13 @@ def sample_points(model, x_coloc, y_coloc, mu_x, mu_y, c,
     current_res = compute_pde_residuals(model, x_adapt, y_adapt).detach().squeeze()
 
     # Candidate pool spans the domain
-    x_rand = np.random.uniform(-ff_radius, ff_radius, n_candidate_pool * 2)
-    y_rand = np.random.uniform(-ff_radius, ff_radius, n_candidate_pool * 2)
+    n_draw = int(n_candidate_pool * 1.25)
+    r_rand = ff_radius * np.sqrt(np.random.uniform(0.0, 1.0, n_draw))
+    theta_rand = np.random.uniform(0.0, 2 * np.pi, n_draw)
+    x_rand = r_rand * np.cos(theta_rand)
+    y_rand = r_rand * np.sin(theta_rand)
     mask = is_exterior(x_rand, y_rand, mu_x, mu_y, c)
+
     x_cand = torch.tensor(x_rand[mask][:n_candidate_pool], dtype=torch.float32).view(-1, 1).to(device)
     y_cand = torch.tensor(y_rand[mask][:n_candidate_pool], dtype=torch.float32).view(-1, 1).to(device)
 

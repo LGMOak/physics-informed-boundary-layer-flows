@@ -40,7 +40,7 @@ def plot_domain(mu_x=-0.1, mu_y=0.05, c=1.0, use_saved=True):
                  fontsize=14, fontweight='bold')
 
     for ax, xlim, ylim, title in [
-        (ax1, (-6.5, 6.5), (-6.5, 6.5), 'Global Domain (R = 6.0)'),
+        (ax1, (-6.5, 6.5), (-6.5, 6.5), 'Global Domain (R = 6)'),
         (ax2, (-3, 3), (-1.5, 1.5), 'Near-Field Distribution'),
     ]:
         ax.scatter(x_protected, y_protected, s=2, c='steelblue', alpha=0.35,
