@@ -1,0 +1,5 @@
+GeomLabel,mu_x,mu_y,Target Gamma,Operator Gamma,Global MSE,Max TE Error
+"Symmetric, Medium",-0.1,0.0,0.0,-0.0292,0.086343,0.0899
+"Cambered, Medium",-0.1,0.09,-1.131,-1.1193,0.120589,0.0946
+"Thin, High Camber",-0.06,0.12,-1.508,-1.5142,0.125632,0.086
+"Thick, Low Camber",-0.17,0.04,-0.5027,-0.5041,0.131655,0.0913

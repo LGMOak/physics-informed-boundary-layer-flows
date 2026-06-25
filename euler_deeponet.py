@@ -11,7 +11,7 @@ device = torch.device("cuda" if torch.cuda.is_available() else
                       "xpu" if torch.xpu.is_available() else "cpu")
 print(f"Training on: {device}")
 
-# Enable TF32 for speedups on NVIDIA Ampere (A100) GPUs
+# Enable TF32 for speedups on A100 GPUs
 if device.type == "cuda":
     torch.backends.cuda.matmul.allow_tf32 = True
     torch.backends.cudnn.allow_tf32 = True
@@ -82,8 +82,6 @@ def generate_farfield(num_points=1000, radius=6.0):
     y_f = torch.tensor(y_f, dtype=torch.float32).view(-1, 1).to(device)
     return x_f, y_f
 
-
-# Architecture
 class ModifiedMLP(nn.Module):
     def __init__(self, input_dim, hidden_dim, output_dim, num_layers=6):
         super().__init__()
@@ -210,15 +208,42 @@ def compute_loss(model, mu, xy_coloc, xy_bnd, normals_bnd, xy_ff, Gamma_t):
 
     return loss_pde + loss_slip + loss_ff + loss_circ
 
+def generate_training_batch(B=32, N_coloc=10000, N_bnd=1000, N_ff=1000, c=1, alpha=0):
+    mu_batch = torch.zeros(B, 2).to(device)
+    xy_coloc_batch = torch.zeros(B, N_coloc, 2).to(device)
+    xy_bnd_batch = torch.zeros(B, N_bnd, 2).to(device)
+    normals_bnd_batch = torch.zeros(B, N_bnd, 2).to(device)
+    xy_ff_batch = torch.zeros(B, N_ff, 2).to(device)
+    Gamma_batch = torch.zeros(B).to(device)
 
-# Batched Adaptive Refinement
-def sample_points_batched(model, mu_batch, xy_coloc_batch, c=1.0,
-                          n_replace=1500, n_candidate_pool=20000,
-                          ff_radius=6.0, protected_frac=0.5):
+    for i in range(B):
+        mu_x = np.random.uniform(-0.20, -0.02)
+        mu_y = np.random.uniform(0.0, 0.15)
+        mu_batch[i, 0], mu_batch[i, 1] = mu_x, mu_y
+
+        x_c, y_c = generate_collocation_points(N_coloc, mu_x=mu_x, mu_y=mu_y, c=c)
+        xy_coloc_batch[i, :, 0], xy_coloc_batch[i, :, 1] = x_c.squeeze(), y_c.squeeze()
+
+        x_b, y_b, nx, ny = generate_foil_boundary(N_bnd, mu_x, mu_y, c)
+        xy_bnd_batch[i, :, 0], xy_bnd_batch[i, :, 1] = x_b.squeeze(), y_b.squeeze()
+        normals_bnd_batch[i, :, 0], normals_bnd_batch[i, :, 1] = nx.squeeze(), ny.squeeze()
+
+        x_f, y_f = generate_farfield(N_ff)
+        xy_ff_batch[i, :, 0], xy_ff_batch[i, :, 1] = x_f.squeeze(), y_f.squeeze()
+
+        R = get_cylinder_radius(mu_x, mu_y, c)
+        z0 = mu_x + 1j * mu_y
+        Gamma_batch[i] = 4 * np.pi * R * np.sin(alpha + np.angle(1.0 - z0))
+
+    return mu_batch, xy_coloc_batch, xy_bnd_batch, normals_bnd_batch, xy_ff_batch, Gamma_batch
+
+def sample_points(model, mu_batch, xy_coloc_batch, c=1.0, n_replace=1500, n_candidate_pool=20000,
+                  ff_radius=6.0, protec_frac=0.5):
+    """Batched spatial residual adaptive refinement"""
     model.eval()
     B = mu_batch.shape[0]
     N_total = xy_coloc_batch.shape[1]
-    n_protected = int(N_total * protected_frac)
+    n_protected = int(N_total * protec_frac)
     n_keep = (N_total - n_protected) - n_replace
 
     xy_new_batch = xy_coloc_batch.clone()
@@ -241,7 +266,6 @@ def sample_points_batched(model, mu_batch, xy_coloc_batch, c=1.0,
         y_cand = torch.tensor(y_rand[mask][:n_candidate_pool], dtype=torch.float32).view(-1, 1).to(device)
         xy_cand = torch.cat([x_cand, y_cand], dim=1).unsqueeze(0)
 
-        # residual tracking for candidates
         xy_cand_g = xy_cand.clone().requires_grad_(True)
         cand_res = compute_pde_residuals(model, mu_single, xy_cand_g).detach().squeeze()
 
@@ -259,73 +283,39 @@ def sample_points_batched(model, mu_batch, xy_coloc_batch, c=1.0,
 
 
 def train():
-    B = 32
-    N_coloc = 10000
-    N_bnd = 1000
-    N_ff = 1000
-    c = 1.0
-    alpha = 0.0
+    B = 32  # batch size
 
-    print(f"Generating dataset for {B} airfoils...")
+    mu_batch, xy_coloc_batch, xy_bnd_batch, normals_bnd_batch, xy_ff_batch, Gamma_batch = generate_training_batch(B=B)
 
-    mu_batch = torch.zeros(B, 2).to(device)
-    xy_coloc_batch = torch.zeros(B, N_coloc, 2).to(device)
-    xy_bnd_batch = torch.zeros(B, N_bnd, 2).to(device)
-    normals_bnd_batch = torch.zeros(B, N_bnd, 2).to(device)
-    xy_ff_batch = torch.zeros(B, N_ff, 2).to(device)
-    Gamma_batch = torch.zeros(B).to(device)
-
-    for i in range(B):
-        # Range bounded safely away from 0 to prevent gradient singularities
-        mu_x = np.random.uniform(-0.20, -0.02)
-        mu_y = np.random.uniform(0.0, 0.15)
-        mu_batch[i, 0], mu_batch[i, 1] = mu_x, mu_y
-
-        x_c, y_c = generate_collocation_points(N_coloc, mu_x=mu_x, mu_y=mu_y, c=c)
-        xy_coloc_batch[i, :, 0], xy_coloc_batch[i, :, 1] = x_c.squeeze(), y_c.squeeze()
-
-        x_b, y_b, nx, ny = generate_foil_boundary(N_bnd, mu_x, mu_y, c)
-        xy_bnd_batch[i, :, 0], xy_bnd_batch[i, :, 1] = x_b.squeeze(), y_b.squeeze()
-        normals_bnd_batch[i, :, 0], normals_bnd_batch[i, :, 1] = nx.squeeze(), ny.squeeze()
-
-        x_f, y_f = generate_farfield(N_ff)
-        xy_ff_batch[i, :, 0], xy_ff_batch[i, :, 1] = x_f.squeeze(), y_f.squeeze()
-
-        R = get_cylinder_radius(mu_x, mu_y, c)
-        z0 = mu_x + 1j * mu_y
-        Gamma_batch[i] = 4 * np.pi * R * np.sin(alpha + np.angle(1.0 - z0))
-
-    print("Dataset generated. Initialising DeepONet...")
-    model = EulerDeepONet(hidden_dim=128, p=128).to(device)
-
-    if device.type == "cuda":
-        try:
-            model = torch.compile(model)
-            print("Model successfully compiled via Triton.")
-        except Exception as e:
-            print(f"Compilation skipped/failed: {e}")
+    model = EulerDeepONet(hidden_dim=256, p=96).to(device)
 
     optimiser = torch.optim.Adam(model.parameters(), lr=1e-3)
 
-    epochs = 10000
-    sample_start = 2000
-    sample_interval = 2000
+    epochs = 20000
+    mu_resample_interval = 1000
+    sample_interval = 300
 
-    print("Starting Adam Phase...")
-    for epoch in range(epochs + 1):
+    print("Starting Adam Phase with Resampling")
+    for epoch in range(epochs+1):
         optimiser.zero_grad()
         loss = compute_loss(model, mu_batch, xy_coloc_batch, xy_bnd_batch, normals_bnd_batch, xy_ff_batch, Gamma_batch)
         loss.backward()
         optimiser.step()
 
-        if epoch % 500 == 0:
+        if epoch % 100 == 0:
             print(f"Epoch {epoch:5d} | Adam Loss: {loss.item():.6f}")
 
-        if sample_start <= epoch < epochs and epoch % sample_interval == 0:
-            print(f"--> RAR: Resampling batched collocation points at epoch {epoch}...")
-            xy_coloc_batch = sample_points_batched(model, mu_batch, xy_coloc_batch, c=c)
+        if 0 < epoch < epochs:
+            if epoch % mu_resample_interval == 0:
+                print(f"Generating new airfoil geometries and near-field points at epoch {epoch}...")
+                mu_batch, xy_coloc_batch, xy_bnd_batch, normals_bnd_batch, xy_ff_batch, Gamma_batch = (
+                    generate_training_batch(B=B)
+                )
+            elif epoch % sample_interval == 0:
+                print(f"RAR: refining collocation points for current batch at epoch {epoch}...")
+                xy_coloc_batch = sample_points(model, mu_batch, xy_coloc_batch, c=1.0)
 
-    print("Starting L-BFGS Phase...")
+    print("Starting L-BFGS Phase")
     optimiser_lbfgs = torch.optim.LBFGS(model.parameters(), lr=1.0, max_iter=2000, line_search_fn="strong_wolfe")
 
     def closure():
@@ -341,11 +331,8 @@ def train():
     print(f"L-BFGS Final Loss: {final_loss.item():.6f}")
 
     os.makedirs('data', exist_ok=True)
-
-    state_dict = model._orig_mod.state_dict() if hasattr(model, "_orig_mod") else model.state_dict()
-    torch.save(state_dict, 'data/euler_deeponet_a100.pth')
-
-    print("Training complete and model saved.")
+    torch.save(model.state_dict(), 'data/euler_deeponet.pth')
+    print("Training complete and operator saved.")
 
 
 if __name__ == "__main__":

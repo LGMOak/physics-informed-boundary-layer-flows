@@ -1,166 +1,165 @@
 import torch
+import torch.nn as nn
 import numpy as np
 import os
 import matplotlib.pyplot as plt
 from matplotlib.patches import Polygon
-from euler_deeponet import EulerDeepONet
+from euler_deeponet import EulerDeepONet, generate_foil_boundary, is_exterior, get_cylinder_radius
 
+# Determine device
 device = torch.device("cuda" if torch.cuda.is_available() else
                       "xpu" if torch.xpu.is_available() else "cpu")
+print(f"Visualization running on: {device}")
+
 
 def analytical_velocity(X, Y, mu_x=-0.1, mu_y=0.0, c=1.0, alpha=0.0):
+    """Calculates the exact analytical inviscid velocity field for a Joukowsky airfoil."""
     Z = X + 1j * Y
-    Delta = np.sqrt(Z ** 2 - 4 * c ** 2 + 1e-9j)
-    zeta = np.where(np.abs(0.5 * (Z + Delta)) >= np.abs(0.5 * (Z - Delta)),
-                    0.5 * (Z + Delta), 0.5 * (Z - Delta))
     z0 = mu_x + 1j * mu_y
-    R = np.sqrt((c - mu_x) ** 2 + mu_y ** 2)
-    Gamma = 4 * np.pi * R * np.sin(alpha - np.angle(c - z0))
+    R = get_cylinder_radius(mu_x, mu_y, c)
+    Gamma = 4 * np.pi * R * np.sin(alpha + np.angle(1.0 - z0))
+
+    # Check if we are evaluating a 1D boundary loop to avoid multi-valued square roots
+    if len(X.shape) == 1 or X.shape[0] == 1:
+        theta_surf = np.linspace(0, 2 * np.pi, len(X.flatten()), endpoint=False)
+        zeta = z0 + R * np.exp(1j * theta_surf)
+    else:
+        Delta = np.sqrt(Z ** 2 - 4 * c ** 2 + 1e-9j)
+        zeta = np.where(np.abs(0.5 * (Z + Delta)) >= np.abs(0.5 * (Z - Delta)),
+                        0.5 * (Z + Delta), 0.5 * (Z - Delta))
 
     V_zeta = (np.exp(-1j * alpha)
               - np.exp(1j * alpha) * R ** 2 / (zeta - z0) ** 2
               - 1j * Gamma / (2 * np.pi * (zeta - z0)))
+
     dz_dzeta = 1.0 - c ** 2 / zeta ** 2
 
-    is_te = np.abs(zeta - c) < 1e-6
-    V_te = ((2 * np.exp(1j * alpha) * R ** 2 / (c - z0) ** 3 + 1j * Gamma / (2 * np.pi * (c - z0) ** 2))
-            / (2 * c ** 2 / c ** 3))
-    safe = np.where(np.abs(dz_dzeta) < 1e-3, dz_dzeta + 1e-4j, dz_dzeta)
-    V_z = np.where(is_te, V_te, V_zeta / safe)
+    # Smooth thresholding near singular trailing edge cusp
+    is_te = np.abs(zeta - c) < 0.04
+    V_te = ((2 * np.exp(1j * alpha) * R ** 2 / (c - z0) ** 3
+             + 1j * Gamma / (2 * np.pi * (c - z0) ** 2))
+            / (2 / c))
+
+    safe_dz = np.where(is_te, 1.0, dz_dzeta)
+    V_z = np.where(is_te, V_te, V_zeta / safe_dz)
 
     return V_z.real, -V_z.imag
 
 
-def deeponet_inference(model, X, Y, mu_x=-0.1, mu_y=0.0):
+def plot_deeponet_diagnostics(mu_x=-0.12, mu_y=0.07, c=1.0):
     """
-    Extracts (u, v, p) from the DeepONet for a specific airfoil geometry.
+    Instantly evaluates the trained DeepONet on a specified geometry
+    and saves a qualitative field comparison against the analytical solution.
     """
-    # 1. Flatten the spatial grid
-    x_flat = X.ravel()
-    y_flat = Y.ravel()
+    model_path = 'data/euler_deeponet.pth'
+    if not os.path.exists(model_path):
+        print(f"Could not find trained model at {model_path}. Please train your DeepONet first.")
+        return
 
-    # 2. Create the parameter arrays (same length as the spatial grid)
-    mu_x_arr = np.full_like(x_flat, mu_x)
-    mu_y_arr = np.full_like(y_flat, mu_y)
-
-    # 3. Convert to Tensors
-    mu_tensor = torch.tensor(np.column_stack((mu_x_arr, mu_y_arr)), dtype=torch.float32).to(device)
-    xy_tensor = torch.tensor(np.column_stack((x_flat, y_flat)), dtype=torch.float32).to(device)
-
-    # 4. Forward Pass
-    with torch.no_grad():
-        u, v, p = model(mu_tensor, xy_tensor)
-
-    # 5. Reshape back to the grid for plotting
-    U = u.cpu().numpy().reshape(X.shape)
-    V = v.cpu().numpy().reshape(X.shape)
-    P = p.cpu().numpy().reshape(X.shape)
-
-    return U, V, P
-
-
-def plot_diagnostics(model_path="data/euler_deeponet.pth", test_mu_x=-0.1, test_mu_y=0.02):
-    model = EulerDeepONet().to(device)
-    try:
-        model.load_state_dict(torch.load(model_path, map_location=device, weights_only=True))
-        print(f"--- Loaded DeepONet Model for mu_x={test_mu_x}, mu_y={test_mu_y} ---")
-    except Exception as e:
-        print(f"Using untrained model: {e}")
+    # Load the trained DeepONet
+    model = EulerDeepONet(hidden_dim=256, p=96).to(device)
+    model.load_state_dict(torch.load(model_path, map_location=device))
     model.eval()
+    print(f"Successfully loaded DeepONet from {model_path}")
 
-    # Grid setup
+    # Generate spatial coordinate grid
     coords = np.linspace(-4, 4, 300)
     X, Y = np.meshgrid(coords, coords)
+    ext = is_exterior(X.ravel(), Y.ravel(), mu_x=mu_x, mu_y=mu_y, c=c).reshape(X.shape)
 
-    # 1. Calculate Analytical Solution for the test parameters
-    U_a, V_a = analytical_velocity(X, Y, mu_x=test_mu_x, mu_y=test_mu_y)
+    # 1. Compute Analytical Fields
+    U_a, V_a = analytical_velocity(X, Y, mu_x=mu_x, mu_y=mu_y, c=c)
     Mag_a = np.sqrt(U_a ** 2 + V_a ** 2)
     P_a = 0.5 * (1.0 - Mag_a ** 2)
 
-    # 2. Extract DeepONet Prediction for the test parameters
-    U_p, V_p, P_p = deeponet_inference(model, X, Y, mu_x=test_mu_x, mu_y=test_mu_y)
-    Mag_p = np.sqrt(U_p ** 2 + V_p ** 2)
-
-    # Clip analytical fields to suppress the internal leading-edge singularity
-    Mag_a = np.clip(Mag_a, 0, 2.5)
+    # Clip extreme values around singularities for beautiful plotting
+    Mag_a = np.clip(Mag_a, 0.0, 2.5)
     P_a = np.clip(P_a, -2.0, 1.0)
 
-    # Calculate Errors
+    # 2. Query DeepONet (Inference is nearly instantaneous!)
+    # Format inputs to match DeepONet's batched expectations:
+    # mu_branch shape: (B, 2) -> (1, 2)
+    # xy_trunk shape: (B, N, 2) -> (1, N_points, 2)
+    mu_tensor = torch.tensor([[mu_x, mu_y]], dtype=torch.float32).to(device)
+    xy_tensor = torch.stack([
+        torch.tensor(X.ravel(), dtype=torch.float32),
+        torch.tensor(Y.ravel(), dtype=torch.float32)
+    ], dim=1).unsqueeze(0).to(device)  # Shape: (1, 90000, 2)
+
+    with torch.no_grad():
+        preds = model(mu_tensor, xy_tensor)  # Shape: (1, 90000, 3)
+
+    U_p = preds[0, :, 0].cpu().numpy().reshape(X.shape)
+    V_p = preds[0, :, 1].cpu().numpy().reshape(X.shape)
+    P_p = preds[0, :, 2].cpu().numpy().reshape(X.shape)
+    Mag_p = np.sqrt(U_p ** 2 + V_p ** 2)
+
+    # 3. Mask interior coordinates (inside the airfoil)
+    def mask_interior(field):
+        masked_field = np.array(field, dtype=float)
+        masked_field[~ext] = np.nan
+        return masked_field
+
+    Mag_a, P_a, U_a, V_a = map(mask_interior, [Mag_a, P_a, U_a, V_a])
+    Mag_p, P_p, U_p, V_p = map(mask_interior, [Mag_p, P_p, U_p, V_p])
+
+    # Compute absolute differences
     Err_V = np.abs(Mag_p - Mag_a)
     Err_P = np.abs(P_p - P_a)
 
-    # 3. Generate the specific test airfoil boundary for plotting
-    R = np.sqrt((1.0 - test_mu_x) ** 2 + test_mu_y ** 2)
-    theta = np.linspace(0, 2 * np.pi, 300, endpoint=False)
-    zeta = (test_mu_x + 1j * test_mu_y) + R * np.exp(1j * theta)
-    z = zeta + (1.0 / zeta)
-    airfoil = np.column_stack((z.real, z.imag))
+    # Generate smooth streamline arrays
+    def prepare_streamlines(U, V):
+        return np.where(np.isfinite(U), U, 1.0), np.where(np.isfinite(V), V, 0.0)
 
-    # locate the leading edge
-    le_idx = np.argmin(airfoil[:, 0])
-    le_x, le_y = airfoil[le_idx, 0], airfoil[le_idx, 1]
+    Up_s, Vp_s = prepare_streamlines(U_p, V_p)
+    Ua_s, Va_s = prepare_streamlines(U_a, V_a)
 
-    # Mask errors inside the airfoil and near singularities
-    dist_to_te = np.sqrt((X - 2.0) ** 2 + Y ** 2)
-    dist_to_le = np.sqrt((X - le_x) ** 2 + (Y - le_y) ** 2)
+    # Load airfoil boundary geometry for patching the plot interior
+    x_b, y_b, _, _ = generate_foil_boundary(300, mu_x=mu_x, mu_y=mu_y, c=c)
+    airfoil_vertices = np.column_stack([x_b.cpu().numpy().flatten(), y_b.cpu().numpy().flatten()])
 
-    mask_radius = 0.15
-    Err_V[dist_to_le < mask_radius] = 0.0
-    Err_V[dist_to_te < mask_radius] = 0.0
-    Err_P[dist_to_le < mask_radius] = 0.0
-    Err_P[dist_to_te < mask_radius] = 0.0
-
-    print("\n--- Error Diagnostics ---")
-    print(f"Max Velocity Error: {np.max(Err_V):.4f}")
-    print(f"Mean Velocity Error: {np.mean(Err_V):.4f}")
-    print("-------------------------\n")
-
-    # 3. Generate the specific test airfoil boundary for plotting
-    R = np.sqrt((1.0 - test_mu_x) ** 2 + test_mu_y ** 2)
-    theta = np.linspace(0, 2 * np.pi, 300, endpoint=False)
-    zeta = (test_mu_x + 1j * test_mu_y) + R * np.exp(1j * theta)
-    z = zeta + (1.0 / zeta)
-    airfoil = np.column_stack((z.real, z.imag))
-
-    # Plotting: 2 Rows (Velocity, Pressure), 3 Columns (PINN, Analytical, Error)
+    # Build qualitative grid plot
     fig, axes = plt.subplots(2, 3, figsize=(16, 9))
+    fig.suptitle(f'DeepONet Operator Performance | mu_x={mu_x} mu_y={mu_y}', fontsize=15, fontweight='bold')
 
     v_max = 2.0
-    p_min, p_max = -1.0, 1.0
-    err_max = 0.15
+    err_v_max = max(float(np.nanpercentile(Err_V[np.isfinite(Err_V)], 98)), 0.02)
+    err_p_max = max(float(np.nanpercentile(Err_P[np.isfinite(Err_P)], 98)), 0.02)
 
     panels = [
-        (Mag_p, "DeepONet Velocity Field", "jet", 0, v_max),
-        (Mag_a, "Analytical Velocity Field", "jet", 0, v_max),
-        (Err_V, "Velocity Error", "viridis", 0, err_max),
-        (P_p, "DeepONet Pressure", "seismic", p_min, p_max),
-        (P_a, "Analytical Pressure", "seismic", p_min, p_max),
-        (Err_P, "Pressure Error", "viridis", 0, err_max),
+        (Mag_p, 'DeepONet Predicted Velocity', 'jet', 0.0, v_max, Up_s, Vp_s),
+        (Mag_a, 'Exact Analytical Velocity', 'jet', 0.0, v_max, Ua_s, Va_s),
+        (Err_V, 'Velocity Field Absolute Error', 'viridis', 0.0, err_v_max, None, None),
+        (P_p, 'DeepONet Predicted Pressure', 'seismic', -1.0, 1.0, None, None),
+        (P_a, 'Exact Analytical Pressure', 'seismic', -1.0, 1.0, None, None),
+        (Err_P, 'Pressure Field Absolute Error', 'viridis', 0.0, err_p_max, None, None),
     ]
 
-    for ax, (field, title, cmap, vmin, vmax) in zip(axes.flatten(), panels):
-        cf = ax.contourf(X, Y, field, levels=np.linspace(vmin, vmax, 50), cmap=cmap, vmin=vmin, vmax=vmax)
-        fig.colorbar(cf, ax=ax, fraction=0.046, format='%.3g')
+    for ax, (field, title, cmap, vmin, vmax, Us, Vs) in zip(axes.flatten(), panels):
+        levels = np.linspace(vmin, vmax, 50)
+        cf = ax.contourf(X, Y, field, levels=levels, cmap=cmap, extend='both')
+        fig.colorbar(cf, ax=ax)
 
-        if "Velocity Field" in title:
-            ax.streamplot(X, Y, U_p, V_p, density=1.0, color="white", linewidth=0.5, arrowsize=0.5)
+        if Us is not None:
+            ax.streamplot(coords, coords, Us, Vs, density=1.0, color='white', linewidth=0.5)
 
-        ax.add_patch(Polygon(airfoil, closed=True, facecolor="white", edgecolor="black", lw=1.5, zorder=5))
-        ax.set_title(title, fontweight='bold')
-        ax.set_xlim(-4, 4)
-        ax.set_ylim(-3, 3)
-        ax.set_aspect("equal")
+        # Draw physical airfoil boundary
+        ax.add_patch(Polygon(airfoil_vertices, closed=True, facecolor='lightgray', edgecolor='black', lw=1.5, zorder=5))
+        ax.set_title(title, fontweight='bold', fontsize=11)
+        ax.set_xlim(-3.5, 3.5)
+        ax.set_ylim(-2.5, 2.5)
+        ax.set_aspect('equal')
 
     os.makedirs('figures', exist_ok=True)
+    out_path = f'figures/deeponet_fields_{mu_x}_{mu_y}.png'
     plt.tight_layout()
-    # Save the figure with the parameters in the filename
-    filename = f"figures/flow_deeponet_{test_mu_x}_{test_mu_y}.png"
-    plt.savefig(filename, dpi=150)
-    print(f"Saved {filename}")
+    plt.savefig(out_path, dpi=150, bbox_inches='tight')
+    print(f"Saved Qualitative Diagnostics Plot to: {out_path}")
+    plt.close()
 
 
 if __name__ == "__main__":
-    # Original symmetric airfoil
-    plot_diagnostics(test_mu_x=-0.1, test_mu_y=0.0)
-    # Test a cambered, asymmetrical airfoil
-    plot_diagnostics(test_mu_x=-0.1, test_mu_y=0.05)
+    # Test a symmetric case
+    plot_deeponet_diagnostics(mu_x=-0.12, mu_y=0.0)
+    # Test a cambered case
+    plot_deeponet_diagnostics(mu_x=-0.12, mu_y=0.08)
