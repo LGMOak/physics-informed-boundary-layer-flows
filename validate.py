@@ -54,7 +54,7 @@ def validate_deeponet_operator():
         return
 
     # Load DeepONet
-    model = EulerDeepONet(hidden_dim=256, p=96).to(device)
+    model = EulerDeepONet(hidden_dim=128, p=96).to(device)
     model.load_state_dict(torch.load(model_path, map_location=device))
     model.eval()
 

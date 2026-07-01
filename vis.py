@@ -57,7 +57,7 @@ def plot_deeponet_diagnostics(mu_x=-0.12, mu_y=0.07, c=1.0):
         return
 
     # Load the trained DeepONet
-    model = EulerDeepONet(hidden_dim=256, p=96).to(device)
+    model = EulerDeepONet(hidden_dim=128, p=96).to(device)
     model.load_state_dict(torch.load(model_path, map_location=device))
     model.eval()
     print(f"Successfully loaded DeepONet from {model_path}")
