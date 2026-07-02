@@ -1,199 +1,122 @@
 import torch
 import numpy as np
 import matplotlib.pyplot as plt
-import os
-import re
-from naca_pinn import EulerPINN, generate_naca_boundary, is_exterior
+import naca_pinn
+from naca_pinn import ViscousPINN, generate_naca_boundary
 
-# Set device (CPU, CUDA, or XPU)
-device = torch.device("cuda" if torch.cuda.is_available() else
-                      "xpu" if torch.xpu.is_available() else "cpu")
+device = naca_pinn.device
 
 
-def parse_xfoil_cp_file(filepath):
-    """
-    Robustly parses XFOIL Cp file.
-    Handles both 2-column (x, Cp) and 3-column (x, y, Cp) formats.
-    Skips headers and non-numeric lines.
-    """
-    if not os.path.exists(filepath):
-        print(f"Warning: Reference file '{filepath}' not found.")
-        return None, None, None
-
-    x_ref = []
-    cp_ref = []
-    cl_val = None
-
-    print(f"Reading XFOIL reference data from: {filepath}")
-    with open(filepath, 'r') as f:
+def load_xfoil_cp(filename):
+    """Parses XFOIL CP file ignoring text headers safely."""
+    x_val, cp_val = [], []
+    with open(filename, 'r') as f:
         for line in f:
-            # Check for CL in the header
-            if "CL =" in line or "cl =" in line:
-                match = re.search(r'C[Ll]\s*=\s*([-+]?\d*\.\d+|\d+)', line, re.IGNORECASE)
-                if match:
-                    cl_val = float(match.group(1))
-
-            # Skip comments or header rows
-            if line.strip().startswith('#') or line.strip().startswith('i') or not line.strip():
-                continue
-
             parts = line.split()
-            # Try to parse row values
             if len(parts) >= 2:
                 try:
-                    val0 = float(parts[0])
-                    # If 2 columns, second is Cp. If 3 columns, third is Cp.
-                    val_cp = float(parts[-1])
-                    x_ref.append(val0)
-                    cp_ref.append(val_cp)
+                    x_val.append(float(parts[0]))
+                    cp_val.append(float(parts[-1]))
                 except ValueError:
-                    # Skip rows that don't contain numeric data
                     continue
+    return np.array(x_val), np.array(cp_val)
 
-    return np.array(x_ref), np.array(cp_ref), cl_val
+
+def load_xfoil_dump(filename):
+    """Parses XFOIL boundary layer dump file safely."""
+    x_val, cf_val = [], []
+    with open(filename, 'r') as f:
+        for line in f:
+            parts = line.split()
+            if len(parts) >= 7:
+                try:
+                    # Column 1 is x, Column 6 is Cf
+                    x_val.append(float(parts[1]))
+                    cf_val.append(float(parts[6]))
+                except ValueError:
+                    continue
+    return np.array(x_val), np.array(cf_val)
 
 
-def load_trained_model(m, p, t, alpha=0.0):
-    """Loads the saved PyTorch model state."""
-    tag = f"{int(m * 100)}{int(p * 10)}{int(t * 100):02d}"
-    model_path = f"data/naca_pinn_{tag}.pth"
-
-    if not os.path.exists(model_path):
-        print(f"Error: Model file '{model_path}' not found. Have you trained it yet?")
-        return None, tag
-
-    # Read the expected reference Cp file to grab the matching Gamma
-    cp_file = f"cp_naca{tag}_alpha{alpha:.1f}.txt"
-    cl_val = 0.0
-    if os.path.exists(cp_file):
-        _, _, extracted_cl = parse_xfoil_cp_file(cp_file)
-        if extracted_cl is not None:
-            cl_val = extracted_cl
-
-    gamma_target = 0.5 * cl_val
-    print(f"Initializing model with reference Gamma = {gamma_target:.4f}")
-
-    model = EulerPINN(gamma=gamma_target).to(device)
+def plot_viscous_validation(model_path, cp_path, dump_path, Re=1000.0):
+    # 1. Load trained PINN onto correct device
+    model = ViscousPINN(Re=Re).to(device)
     model.load_state_dict(torch.load(model_path, map_location=device))
     model.eval()
-    return model, tag
 
+    # 2. Get high-res boundary points with Normals for Cf computation
+    x_bnd, y_bnd, nx, ny, _ = generate_naca_boundary(num_points=600, m=0.0, p=0.0, t=0.12)
+    x_bnd.requires_grad_(True)
+    y_bnd.requires_grad_(True)
 
-def plot_comparison_and_fields(m, p, t, alpha=0.0):
-    """
-    Loads PINN, reads XFOIL reference file, and generates 3 plots:
-    1. Surface Cp Comparison (PINN vs XFOIL)
-    2. 2D Velocity Field with Streamlines
-    3. 2D Pressure Field
-    """
-    model, tag = load_trained_model(m, p, t, alpha)
-    if model is None:
-        return
+    # Forward pass
+    u, v, p = model(x_bnd, y_bnd)
 
-    # --- 1. Load XFOIL Reference Data ---
-    cp_file = f"cp_naca{tag}_alpha{alpha:.1f}.txt"
-    x_xf, cp_xf, cl_xf = parse_xfoil_cp_file(cp_file)
+    # Extract Cp from PINN
+    cp_pinn = 2.0 * p.detach().cpu().numpy().flatten()
 
-    # --- 2. Extract PINN Surface Predictions ---
-    xb_t, yb_t, _, _, boundary_xy = generate_naca_boundary(300, m, p, t)
+    # Compute velocity gradients at the wall for Cf
+    u_x = torch.autograd.grad(u, x_bnd, torch.ones_like(u), create_graph=True)[0]
+    u_y = torch.autograd.grad(u, y_bnd, torch.ones_like(u), create_graph=True)[0]
+    v_x = torch.autograd.grad(v, x_bnd, torch.ones_like(v), create_graph=True)[0]
+    v_y = torch.autograd.grad(v, y_bnd, torch.ones_like(v), create_graph=True)[0]
 
-    with torch.no_grad():
-        u_b, v_b, p_b = model(xb_t, yb_t)
-        u_b = u_b.cpu().numpy().flatten()
-        v_b = v_b.cpu().numpy().flatten()
-        p_b = p_b.cpu().numpy().flatten()
+    # Tangent unit vectors (tx, ty) derived from outward normals
+    tx, ty = ny, -nx
 
-    # Calculate Surface Cp from PINN Velocity: Cp = 1 - (V/V_inf)^2
-    v_mag_b2 = u_b ** 2 + v_b ** 2
-    cp_pinn_velocity = 1.0 - v_mag_b2
-    # PINN pressure-based Cp: Cp = 2 * p (Euler non-dimensional pressure)
-    cp_pinn_pressure = 2.0 * p_b
+    # Compute normal derivatives of tangential velocity components
+    du_dn = u_x * nx + u_y * ny
+    dv_dn = v_x * nx + v_y * ny
+    dut_dn = du_dn * tx + dv_dn * ty
 
-    x_pinn = xb_t.cpu().numpy().flatten()
+    # Cf = 2 * (1 / Re) * d(u_t)/dn
+    cf_pinn = 2.0 * (1.0 / Re) * dut_dn.detach().cpu().numpy().flatten()
 
-    # --- 3. Plot 1: Surface Cp Comparison ---
-    plt.figure(figsize=(9, 5.5))
+    x_pinn = x_bnd.detach().cpu().numpy().flatten()
+    y_pinn = y_bnd.detach().cpu().numpy().flatten()
 
-    # Plot XFOIL reference if loaded
-    if x_xf is not None:
-        plt.plot(x_xf, -cp_xf, '-', color='orange', linewidth=2.5, label='XFOIL (Reference)')
+    # Filter for upper surface plotting
+    upper_mask = y_pinn >= 0
+    sort_idx = np.argsort(x_pinn[upper_mask])
 
-    # Plot PINN Bernoulli velocity prediction
-    plt.plot(x_pinn, -cp_pinn_velocity, 'o', color='blue', markersize=3, label='PINN (Bernoulli: $1 - V^2$)')
-    # Plot PINN directly output pressure prediction
-    plt.plot(x_pinn, -cp_pinn_pressure, 's', color='cyan', markersize=1.5, alpha=0.7, label='PINN (Network $P$ output)')
+    x_plot_pinn = x_pinn[upper_mask][sort_idx]
+    cp_plot_pinn = cp_pinn[upper_mask][sort_idx]
+    cf_plot_pinn = cf_pinn[upper_mask][sort_idx]
 
-    plt.gca().invert_yaxis()  # Standard aerospace representation: negative Cp is plotted up
-    plt.xlabel('Chord position (x/c)', fontsize=11)
-    plt.ylabel('Pressure Coefficient ($-C_p$)', fontsize=11)
-    plt.title(f'Surface Pressure Distribution Comparison - NACA {tag}', fontsize=12, fontweight='semibold')
-    plt.grid(True, linestyle='--', alpha=0.5)
-    plt.legend(loc='best', fontsize=10)
-    plt.tight_layout()
-    plt.show()
+    # 3. Load ground truth XFOIL data
+    x_xfoil_cp, cp_xfoil = load_xfoil_cp(cp_path)
+    x_xfoil_dump, cf_xfoil = load_xfoil_dump(dump_path)
 
-    # --- 4. Evaluate Field Data for 2D Maps ---
-    print("Evaluating 2D field mesh...")
-    nx, ny = 250, 250
-    x_range = np.linspace(-0.5, 1.5, nx)
-    y_range = np.linspace(-0.75, 0.75, ny)
-    X, Y = np.meshgrid(x_range, y_range)
+    # 4. Generate Two-Panel Layout Plot
+    fig, (ax1, ax2) = plt.subplots(2, 1, figsize=(10, 10), sharex=True)
 
-    # Find points located inside the airfoil boundary to mask them out
-    exterior_mask = is_exterior(X.flatten(), Y.flatten(), boundary_xy).reshape(nx, ny)
+    # Top Subplot: Pressure Coefficient (Cp) Validation
+    ax1.plot(x_xfoil_cp, cp_xfoil, 'ko', markersize=4, label='XFOIL Ground Truth')
+    ax1.plot(x_plot_pinn, cp_plot_pinn, 'r-', linewidth=2, label='Viscous PINN Prediction')
+    ax1.invert_yaxis()  # Standard aerodynamic convention
+    ax1.set_ylabel('Pressure Coefficient ($C_p$)', fontsize=12)
+    ax1.set_title(f'NACA 0012 Aerodynamic Validation at Re = {int(Re)}', fontsize=14)
+    ax1.legend()
+    ax1.grid(True, linestyle='--', alpha=0.5)
 
-    X_tensor = torch.tensor(X, dtype=torch.float32).view(-1, 1).to(device)
-    Y_tensor = torch.tensor(Y, dtype=torch.float32).view(-1, 1).to(device)
+    # Bottom Subplot: Skin Friction Coefficient (Cf) Validation
+    # Filter XFOIL dump for upper surface (usually the first half of the file rows)
+    half_len = len(x_xfoil_dump) // 2
+    ax2.plot(x_xfoil_dump[:half_len], cf_xfoil[:half_len], 'ko', markersize=4, label='XFOIL Ground Truth')
+    ax2.plot(x_plot_pinn, cf_plot_pinn, 'b-', linewidth=2, label='Viscous PINN Prediction')
+    ax2.set_xlabel('Chord Position ($x/c$)', fontsize=12)
+    ax2.set_ylabel('Skin Friction Coefficient ($C_f$)', fontsize=12)
+    ax2.legend()
+    ax2.grid(True, linestyle='--', alpha=0.5)
 
-    with torch.no_grad():
-        u_f, v_f, p_f = model(X_tensor, Y_tensor)
-        u_grid = u_f.cpu().numpy().reshape(nx, ny)
-        v_grid = v_f.cpu().numpy().reshape(nx, ny)
-        p_grid = p_f.cpu().numpy().reshape(nx, ny)
-        vel_mag_grid = np.sqrt(u_grid ** 2 + v_grid ** 2)
-
-    # Apply boundary mask (setting solid airfoil interior to NaN)
-    vel_mag_masked = np.copy(vel_mag_grid)
-    vel_mag_masked[~exterior_mask] = np.nan
-
-    p_masked = np.copy(p_grid)
-    p_masked[~exterior_mask] = np.nan
-
-    # --- 5. Plot 2: Velocity Field with Streamlines ---
-    fig, ax = plt.subplots(figsize=(10, 5))
-    contour_v = ax.contourf(X, Y, vel_mag_masked, levels=80, cmap='turbo')
-
-    # Draw streamlines over the velocity contour field
-    ax.streamplot(X, Y, u_grid, v_grid, color='black', linewidth=0.7, density=1.5, arrowsize=0.8)
-
-    # Fill the physical airfoil shape
-    ax.fill(boundary_xy[0], boundary_xy[1], color='lightgray', edgecolor='black', linewidth=1.5, zorder=10)
-
-    ax.set_title(f'Continuous 2D Velocity Field & Streamlines - NACA {tag}', fontsize=12, fontweight='semibold')
-    ax.set_xlabel('x')
-    ax.set_ylabel('y')
-    ax.set_aspect('equal')
-    fig.colorbar(contour_v, label='Velocity Magnitude |V| / V_inf')
-    plt.tight_layout()
-    plt.show()
-
-    # --- 6. Plot 3: Pressure Field ---
-    fig, ax = plt.subplots(figsize=(10, 5))
-    contour_p = ax.contourf(X, Y, p_masked, levels=80, cmap='coolwarm')
-
-    # Fill the airfoil shape
-    ax.fill(boundary_xy[0], boundary_xy[1], color='lightgray', edgecolor='black', linewidth=1.5, zorder=10)
-
-    ax.set_title(f'Continuous 2D Pressure Field - NACA {tag}', fontsize=12, fontweight='semibold')
-    ax.set_xlabel('x')
-    ax.set_ylabel('y')
-    ax.set_aspect('equal')
-    fig.colorbar(contour_p, label='Static Pressure Perturbation (P)')
     plt.tight_layout()
     plt.show()
 
 
 if __name__ == "__main__":
-    # Update these values to match the NACA profiles you trained
-    plot_comparison_and_fields(m=0.0, p=0.0, t=0.12, alpha=0.0)  # NACA 0012
-    plot_comparison_and_fields(m=0.02, p=0.4, t=0.12, alpha=0.0)  # NACA 2412
+    plot_viscous_validation(
+        model_path='data/viscous_pinn_0012_Re1000.pth',
+        cp_path='xfoil_cp_0012.txt',
+        dump_path='xfoil_dump_0012.txt',
+        Re=1000.0
+    )
