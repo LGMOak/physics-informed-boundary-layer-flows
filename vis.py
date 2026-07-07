@@ -12,7 +12,6 @@ def analytical_velocity(X, Y, mu_x=-0.1, mu_y=0.0, c=1.0, alpha=0.0):
     R = get_cylinder_radius(mu_x, mu_y, c)
     Gamma = 4 * np.pi * R * np.sin(alpha + np.angle(1.0 - z0))
 
-    # ENHANCED FIX: Check if coordinates represent the explicit surface boundary loop
     # If points are on the surface, calculate zeta directly to avoid multi-valued square roots
     if len(X.shape) == 1 or X.shape[0] == 1:
         theta_surf = np.linspace(0, 2 * np.pi, len(X.flatten()), endpoint=False)

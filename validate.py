@@ -3,7 +3,7 @@ import numpy as np
 import os
 import csv
 import matplotlib.pyplot as plt
-from euler_pinn import EulerPINN, generate_foil_boundary, is_exterior, get_cylinder_radius, device
+from euler_pinn import EulerPINN, generate_foil_boundary, is_exterior, get_cylinder_radius, generate_farfield, device
 from vis import analytical_velocity
 
 
@@ -24,7 +24,7 @@ def validate_model(mu_x=-0.1, mu_y=0.0, c=1.0, experiment_name="Baseline"):
     model.eval()
 
     num_bnd = 1000
-    x_b, y_b, _, _ = generate_foil_boundary(num_bnd, mu_x=mu_x, mu_y=mu_y, c=c)
+    x_b, y_b, nx_b, ny_b = generate_foil_boundary(num_bnd, mu_x=mu_x, mu_y=mu_y, c=c)
 
     with torch.no_grad():
         u_p, v_p, _ = model(x_b, y_b)
@@ -121,6 +121,15 @@ def validate_model(mu_x=-0.1, mu_y=0.0, c=1.0, experiment_name="Baseline"):
     with torch.no_grad():
         Gamma_pred = float(torch.sum(u_p * dx + v_p * dy).cpu())
 
+    # Boundary violation check
+    plot_slip_violation(
+        u_p, v_p, nx_b, ny_b, s_upper, s_lower, le_idx, mu_x, mu_y, experiment_name
+    )
+
+    plot_farfield_violation(
+        model, Gamma_t, mu_x, mu_y, experiment_name
+    )
+
     # Logging to CSV
     csv_file = 'data/results.csv'
     file_exists = os.path.isfile(csv_file)
@@ -136,6 +145,76 @@ def validate_model(mu_x=-0.1, mu_y=0.0, c=1.0, experiment_name="Baseline"):
     print(f"  Target Gamma: {Gamma_t:.4f} | PINN Gamma: {Gamma_pred:.4f}")
     print(f"  Global MSE:   {global_mse:.6f}")
     print(f"  Max TE Error: {max_te_error:.4f}")
+
+
+def plot_slip_violation(u_p, v_p, nx_b, ny_b, s_upper, s_lower, le_idx, mu_x, mu_y, experiment_name):
+    """Plots the normal velocity (V dot n) leakage through the airfoil surface."""
+    # Calculate Slip Velocity (Normal Component)
+    v_normal = (u_p * nx_b + v_p * ny_b).cpu().numpy().flatten()
+
+    # Split into upper and lower surfaces using the existing arc_length logic
+    v_norm_upper = v_normal[:le_idx][::-1]
+    v_norm_lower = np.append(v_normal[le_idx:], v_normal[0])
+
+    fig, ax = plt.subplots(figsize=(11, 4))
+    ax.set_title(f'Slip Condition Violation (V dot n) | mu_y={mu_y}')
+
+    ax.plot(s_upper, v_norm_upper, color='red', label='Upper Surface Leakage')
+    ax.plot(s_lower, v_norm_lower, color='blue', linestyle='--', label='Lower Surface Leakage')
+    ax.axhline(0, color='black', linewidth=1)
+
+    ax.set_xlabel('Normalised Arc Length (0=LE, 1=TE)')
+    ax.set_ylabel('Normal Velocity Error')
+    ax.grid(True, linestyle='--', alpha=0.5)
+    ax.legend()
+
+    fig.tight_layout()
+    fig.savefig(f'figures/slip_error_{mu_x}_{mu_y}_{experiment_name}.png', dpi=150)
+    plt.close(fig)
+
+    return np.max(np.abs(v_normal)), np.mean(np.abs(v_normal))
+
+
+def plot_farfield_violation(model, Gamma_t, mu_x, mu_y, experiment_name):
+    """Plots the absolute error of the PINN at the R=6 far-field boundary."""
+    x_ff, y_ff = generate_farfield(1000, radius=6.0)
+
+    with torch.no_grad():
+        u_ff_p, v_ff_p, p_ff_p = model(x_ff, y_ff)
+
+    # Calculate Analytical Far-field Targets
+    r2_ff = x_ff ** 2 + y_ff ** 2 + 1e-8
+    u_ff_t = 1.0 - (Gamma_t / (2 * np.pi)) * y_ff / r2_ff
+    v_ff_t = (Gamma_t / (2 * np.pi)) * x_ff / r2_ff
+    p_ff_t = 0.5 - 0.5 * (u_ff_t ** 2 + v_ff_t ** 2)
+
+    # Calculate errors
+    err_u = (u_ff_p - u_ff_t).cpu().numpy().flatten()
+    err_v = (v_ff_p - v_ff_t).cpu().numpy().flatten()
+    err_p = (p_ff_p - p_ff_t).cpu().numpy().flatten()
+
+    # Get angle theta for the x-axis mapping
+    theta = np.arctan2(y_ff.cpu().numpy().flatten(), x_ff.cpu().numpy().flatten())
+    sort_idx = np.argsort(theta)
+
+    fig, ax = plt.subplots(figsize=(11, 4))
+    ax.set_title(f'Far-Field Boundary Violations at R=6 | mu_y={mu_y}')
+
+    ax.plot(theta[sort_idx], err_u[sort_idx], label='Delta u', alpha=0.8)
+    ax.plot(theta[sort_idx], err_v[sort_idx], label='Delta v', alpha=0.8)
+    ax.plot(theta[sort_idx], err_p[sort_idx], label='Delta p', alpha=0.8)
+    ax.axhline(0, color='black', linewidth=1)
+
+    ax.set_xlabel('Angle Theta (Radians)')
+    ax.set_ylabel('Error')
+    ax.grid(True, linestyle='--', alpha=0.5)
+    ax.legend()
+
+    fig.tight_layout()
+    fig.savefig(f'figures/farfield_error_{mu_x}_{mu_y}_{experiment_name}.png', dpi=150)
+    plt.close(fig)
+
+    return np.max(np.sqrt(err_u ** 2 + err_v ** 2))
 
 
 if __name__ == "__main__":
