@@ -88,7 +88,35 @@ def generate_collocation_points(n_points, airfoil_poly, x_min=-3.0, x_max=5.0, y
     to_tensor = lambda arr: torch.tensor(arr, dtype=torch.float32).view(-1, 1).to(device)
     return to_tensor(x_val), to_tensor(y_val)
 
-def generate_outer_boundaries(n_points=1500, x_min=-3.0, x_max=5.0, y_min=-3.0, y_max=3.0):
+def generate_near_wall_points(n_bound, geom_data, airfoil_poly, Re, c=1.0,
+                              x_min=-3.0, x_max=5.0, y_min=-3.0, y_max=3.0, offset_scale=0.5):
+    """Heuristic for sampling points within boundary layer based on Blasius boundary layer thickness.
+    n_bound refers to discretisation of airfoil"""
+    xb, yb, nx, ny = geom_data
+
+    xb_r = np.repeat(xb, n_bound)
+    yb_r = np.repeat(yb, n_bound)
+    nx_r = np.repeat(nx, n_bound)
+    ny_r = np.repeat(ny, n_bound)
+
+    x_clamped = np.clip(xb_r, 1e-3, None)
+    Re_x = Re * x_clamped / c
+    delta = 5.0 * x_clamped / np.sqrt(Re_x)
+
+    # tail decay
+    s = delta * np.random.exponential(scale=offset_scale, size=xb_r.shape)
+
+    x_new = xb_r + s * nx_r
+    y_new = yb_r + s * ny_r
+
+    pts = shapely.points(x_new, y_new)
+    mask = (~shapely.contains(airfoil_poly, pts)) & \
+           (x_new > x_min) & (x_new < x_max) & (y_new > y_min) & (y_new < y_max)
+
+    to_tensor = lambda arr: torch.tensor(arr, dtype=torch.float32).view(-1, 1).to(device)
+    return to_tensor(x_new[mask]), to_tensor(y_new[mask])
+
+def generate_outer_boundaries(n_points=1000, x_min=-3.0, x_max=5.0, y_min=-3.0, y_max=3.0):
     to_tensor = lambda arr: torch.tensor(arr, dtype=torch.float32).view(-1, 1).to(device)
 
     n = n_points // 4
@@ -97,15 +125,15 @@ def generate_outer_boundaries(n_points=1500, x_min=-3.0, x_max=5.0, y_min=-3.0, 
     x_in = np.full(n, x_min)
     y_in = np.random.uniform(y_min, y_max, n)
 
-    # x_ceil = np.random.uniform(x_min, x_max, n)
-    # y_ceil = np.full(n, y_max)
-    #
-    # x_floor = np.random.uniform(x_min, x_max, n)
-    # y_floor = np.full(n, y_min)
+    x_ceil = np.random.uniform(x_min, x_max, n)
+    y_ceil = np.full(n, y_max)
+
+    x_floor = np.random.uniform(x_min, x_max, n)
+    y_floor = np.full(n, y_min)
 
     # freestream boundaries together
-    # x_fs = np.concatenate([x_in, x_ceil, x_floor])
-    # y_fs = np.concatenate([y_in, y_ceil, y_floor])
+    x_fs = np.concatenate([x_in, x_ceil, x_floor])
+    y_fs = np.concatenate([y_in, y_ceil, y_floor])
 
     # Outlet enforce p=0
     x_out = np.full(n, x_max)
@@ -113,50 +141,79 @@ def generate_outer_boundaries(n_points=1500, x_min=-3.0, x_max=5.0, y_min=-3.0, 
 
     return to_tensor(x_in), to_tensor(y_in), to_tensor(x_out), to_tensor(y_out)
 
-
-def torch_naca_distance(x, y, m=0.0, p=0.0, t=0.12):
-    """
-    Differentiable distance function for NACA airfoil.
-    """
-    xc = torch.clamp(x, 0.0, 1.0)
-
-    # Thickness
-    yt = 5 * t * (0.2969 * torch.sqrt(xc + 1e-8) - 0.1260 * xc - 0.3516 * xc ** 2 + 0.2843 * xc ** 3 - 0.1015 * xc ** 4)
-
-    # Camber
-    yc = torch.zeros_like(xc)
-    if m > 0 and p > 0:
-        front_mask = (xc <= p).float()
-        back_mask = (xc > p).float()
-
-        yc_front = (m / p ** 2) * (2 * p * xc - xc ** 2)
-        yc_back = (m / (1 - p) ** 2) * ((1 - 2 * p) + 2 * p * xc - xc ** 2)
-
-        yc = front_mask * yc_front + back_mask * yc_back
-
-    y_upper = yc + yt
-    y_lower = yc - yt
-
-    # Distance to upper and lower surfaces
-    d_upper = torch.abs(y - y_upper)
-    d_lower = torch.abs(y - y_lower)
-    d_body = torch.min(d_upper, d_lower)
-
-    # Distances for points past the leading/trailing edges
-    d_le = torch.sqrt(x ** 2 + y ** 2)
-    d_te = torch.sqrt((x - 1.0) ** 2 + y ** 2)
-
-    D = torch.where(x < 0, d_le, torch.where(x > 1, d_te, d_body))
-    return D
-
-class ViscousPINN(nn.Module):
-    def __init__(self, Re, m=0.0, p=0.0, t=0.12,
-                 input_dim=2, hidden_dim=64, output_dim=2, num_layers=5):
+class NACAAnsatz(nn.Module):
+    def __init__(self, Re, L_margin=3.0, L_floor=0.01, epsilon=1e-4):
         super().__init__()
         self.register_buffer('Re', torch.tensor(Re, dtype=torch.float32))
-        self.m = m
-        self.p = p
-        self.t = t
+        self.L_margin = L_margin
+        self.L_floor = L_floor
+        self.epsilon = epsilon
+
+    def naca_camber_thickness_torch(self, xi, xi_safe, m, p, t):
+        # bound xi above 0 to avoid singularity
+        yt = 5.0 * t * (
+                0.2969 * torch.sqrt(xi_safe) -
+                0.1260 * xi -
+                0.3516 * (xi ** 2) +
+                0.2843 * (xi ** 3) -
+                0.1015 * (xi ** 4)
+        )
+
+        # Smooth blend instead of hard boolean mask for camber
+        blend = torch.sigmoid(200.0 * (xi - p))
+        yc_front = (m / (p ** 2 + 1e-8)) * (2 * p * xi - xi ** 2)
+        yc_back = (m / ((1 - p) ** 2 + 1e-8)) * ((1 - 2 * p) + 2 * p * xi - xi ** 2)
+        yc = (1.0 - blend) * yc_front + blend * yc_back
+
+        return yc, yt
+
+    def L_scale(self, xi_safe):
+        delta = 5.0 * torch.sqrt(xi_safe / self.Re) # Blasius scale heuristic
+        return self.L_margin * delta + self.L_floor / torch.sqrt(self.Re)
+
+    def forward(self, x, y, m, p, t, alpha):
+        # Body rotation
+        cos_a = torch.cos(alpha)
+        sin_a = torch.sin(alpha)
+        xi = x * cos_a + y * sin_a
+        eta = y * cos_a - x * sin_a
+
+        xi_safe = 0.5 * (xi + torch.sqrt(xi ** 2 + 4 * self.epsilon ** 2))
+
+        # retrieve camber and thickness
+        yc, yt = self.naca_camber_thickness_torch(xi, xi_safe, m, p, t)
+
+        # surface function
+        F = (eta - yc) ** 2 - yt ** 2
+
+        # distance to the camber line
+        d_c = torch.sqrt((eta - yc) ** 2 + 1e-8)
+
+        d_surf = F / (d_c + yt + 1e-8)
+
+        # Rescale to match freestream
+        sharpness = 200.0
+        outside = torch.nn.functional.softplus(sharpness * (xi - 1.0)) + \
+                  torch.nn.functional.softplus(sharpness * (0.0 - xi))
+        d_eff = d_surf + outside
+
+        # gate [0,1]
+        L_xi = self.L_scale(xi_safe)
+        phi_wall = torch.tanh(torch.relu(d_eff) / L_xi)
+        return phi_wall
+
+class ViscousPINN(nn.Module):
+    def __init__(self, Re, m=0.0, p=0.0, t=0.12, alpha=0.0,
+                 input_dim=2, hidden_dim=64, output_dim=2, num_layers=5):
+        super().__init__()
+        # non-learnable known parameters
+        self.register_buffer('Re', torch.tensor(Re, dtype=torch.float32))
+        self.register_buffer('m', torch.tensor(m, dtype=torch.float32))
+        self.register_buffer('p', torch.tensor(p, dtype=torch.float32))
+        self.register_buffer('t', torch.tensor(t, dtype=torch.float32))
+        self.register_buffer('alpha', torch.tensor(alpha, dtype=torch.float32))
+
+        self.ansatz = NACAAnsatz(Re=Re)
 
         self.phi = nn.Tanh()
         self.m_gate = nn.Linear(input_dim, hidden_dim)
@@ -164,6 +221,13 @@ class ViscousPINN(nn.Module):
         self.h_init = nn.Linear(input_dim, hidden_dim)
         self.z_layers = nn.ModuleList([nn.Linear(hidden_dim, hidden_dim) for _ in range(num_layers)])
         self.last_layer = nn.Linear(hidden_dim, output_dim)
+
+        torch.nn.init.zeros_(self.last_layer.weight)
+        torch.nn.init.zeros_(self.last_layer.bias)
+
+    def background_flow(self, x, y, alpha):
+        """Rotated freestream stream function"""
+        return y * torch.cos(alpha) - x * torch.sin(alpha)
 
     def forward(self, x, y):
         inputs = torch.cat([x, y], dim=1)
@@ -175,8 +239,17 @@ class ViscousPINN(nn.Module):
             h = (1.0 - z) * m + z * n
         raw = self.last_layer(h)
 
-        psi_out = y + raw[:, 0:1]
-        p_out = 0.0 + raw[:, 1:2]
+
+        # geometric gate
+        phi_wall = self.ansatz(x, y, self.m, self.p, self.t, self.alpha)
+
+        # calculate baseline freestream
+        psi_bg = self.background_flow(x, y, self.alpha)
+
+        # hard constraint
+        psi_out = (phi_wall ** 2) * (psi_bg + raw[:, 0:1])
+        p_out = raw[:, 1:2]
+
         return psi_out, p_out
 
 def get_velocity_pressure(model, x, y):
@@ -217,14 +290,14 @@ def compute_pde_residuals(model, x, y):
     return mom_x ** 2 + mom_y ** 2
 
 
-def compute_loss_terms(model, x_coloc, y_coloc, x_bnd, y_bnd, x_fs, y_fs, x_out, y_out):
+def compute_loss_terms(model, x_coloc, y_coloc, x_fs, y_fs, x_out, y_out):
     loss_pde = torch.mean(compute_pde_residuals(model, x_coloc, y_coloc))
 
     # Wall no-slip
-    psi_b, u_b, v_b, _ = get_velocity_pressure(model, x_bnd, y_bnd)
-    loss_wall = torch.mean(u_b ** 2 + v_b ** 2 + psi_b ** 2)
+    # psi_b, u_b, v_b, _ = get_velocity_pressure(model, x_bnd, y_bnd)
+    # loss_wall = torch.mean(u_b ** 2 + v_b ** 2 + psi_b ** 2)
 
-    # Freestream (inlet)
+    # Freestream (inlet far-field)
     _, u_fs, v_fs, _ = get_velocity_pressure(model, x_fs, y_fs)
     loss_fs = torch.mean((u_fs - 1.0) ** 2 + v_fs ** 2)
 
@@ -232,49 +305,17 @@ def compute_loss_terms(model, x_coloc, y_coloc, x_bnd, y_bnd, x_fs, y_fs, x_out,
     _, _, _, p_out = get_velocity_pressure(model, x_out, y_out)
     loss_out = torch.mean(p_out ** 2)
 
+    return loss_pde, loss_fs, loss_out
+
+def compute_loss(model, x_coloc, y_coloc, x_fs, y_fs, x_out, y_out, weights):
+
+    loss_pde, loss_fs, loss_out = compute_loss_terms(
+        model, x_coloc, y_coloc, x_fs, y_fs, x_out, y_out)
+
     loss_outer = loss_fs + loss_out
 
-    return loss_pde, loss_wall, loss_outer, loss_fs, loss_out
-
-def compute_loss(model, x_coloc, y_coloc, x_bnd, y_bnd, x_fs, y_fs, x_out, y_out, weights):
-
-    loss_pde, loss_wall, loss_outer, loss_fs, loss_out = compute_loss_terms(
-        model, x_coloc, y_coloc, x_bnd, y_bnd, x_fs, y_fs, x_out, y_out)
-
-    total = weights['pde'] * loss_pde + weights['wall'] * loss_wall + weights['ff'] * loss_outer
-    return total, loss_pde, loss_wall, loss_outer, loss_fs, loss_out
-
-
-def update_loss_weights(model, loss_pde, loss_wall, loss_ff, weights, alpha=0.9):
-    params = list(model.parameters())
-
-    def max_grad(loss):
-        grads = torch.autograd.grad(loss, params, retain_graph=True, allow_unused=True)
-        vals = [g.abs().max() for g in grads if g is not None]
-        return torch.stack(vals).max() if vals else torch.tensor(0.0, device=loss.device)
-
-    def mean_grad(loss):
-        grads = torch.autograd.grad(loss, params, retain_graph=True, allow_unused=True)
-        vals = [g.abs().flatten() for g in grads if g is not None]
-        return torch.cat(vals).mean() if vals else torch.tensor(1e-8, device=loss.device)
-
-    with torch.no_grad():
-        max_pde = max_grad(loss_pde)
-
-    mean_wall = mean_grad(loss_wall)
-    mean_ff = mean_grad(loss_ff)
-
-    lambda_wall_hat = (max_pde / (mean_wall + 1e-8)).item()
-    lambda_ff_hat = (max_pde / (mean_ff + 1e-8)).item()
-
-    # exponential moving average
-    new_w_wall = alpha * weights['wall'] + (1 - alpha) * lambda_wall_hat
-    new_w_ff = alpha * weights['ff'] + (1 - alpha) * lambda_ff_hat
-
-    weights['wall'] = min(new_w_wall, 200.0)
-    weights['ff'] = min(new_w_ff, 200.0)
-    # weights['pde'] stays fixed at 1.0 as the reference scale
-    return weights
+    total = weights['pde'] * loss_pde + weights['ff'] * loss_outer
+    return total, loss_pde, loss_outer, loss_fs, loss_out
 
 
 def sample_points(model, airfoil_poly, n_new=1000, n_candidates=20000,
@@ -301,7 +342,7 @@ def sample_points(model, airfoil_poly, n_new=1000, n_candidates=20000,
     return x_cand[add_idx].detach(), y_cand[add_idx].detach()
 
 
-def train(m=0.0, p=0.0, t=0.12, Re=1000.0, num_boundary=400):
+def train(m=0.0, p=0.0, t=0.12, alpha=0.0, Re=1000.0, num_boundary=400):
     c = 1.0
 
     tag = f"{int(m * 100)}{int(p * 10)}{int(t * 100):02d}"
@@ -311,23 +352,25 @@ def train(m=0.0, p=0.0, t=0.12, Re=1000.0, num_boundary=400):
 
     x_fs, y_fs, x_out, y_out = generate_outer_boundaries(1000)
     x_core, y_core = generate_collocation_points(6000, airfoil_poly)
+    x_wall_band, y_wall_band = generate_near_wall_points(6, geom_data, airfoil_poly, Re=Re, c=c)
+    x_core = torch.cat([x_core, x_wall_band], dim=0)
+    y_core = torch.cat([y_core, y_wall_band], dim=0)
 
     # empty RAR points initialisation
     x_rar = torch.empty(0, 1).to(device)
     y_rar = torch.empty(0, 1).to(device)
 
-    model = ViscousPINN(Re=Re, m=m, p=p, t=t).to(device)
+    model = ViscousPINN(Re=Re, m=m, p=p, t=t, alpha=alpha).to(device)
     optimiser = torch.optim.Adam(model.parameters(), lr=1e-3)
     scheduler = torch.optim.lr_scheduler.ExponentialLR(optimiser, gamma=0.999)
 
-    epochs = 3000
-    reweigh_iter = 100
+    epochs = 10000
     resample_iter = 500
     resample_burnin = 300
-    resample_cutoff = 3500 # let model converge
+    resample_cutoff = 2500 # let model converge
 
 
-    weights = {'pde': 1.0, 'wall': 10, 'ff': 10}
+    weights = {'pde': 1.0, 'ff': 10}
 
     for epoch in range(epochs + 1):
         optimiser.zero_grad()
@@ -335,28 +378,23 @@ def train(m=0.0, p=0.0, t=0.12, Re=1000.0, num_boundary=400):
         x_coloc = torch.cat([x_core, x_rar], dim=0)
         y_coloc = torch.cat([y_core, y_rar], dim=0)
 
-        total_loss, loss_pde, loss_wall, loss_outer, loss_fs, loss_out = compute_loss(
-            model, x_coloc, y_coloc, x_bnd, y_bnd, x_fs, y_fs, x_out, y_out, weights
+        total_loss, loss_pde, loss_outer, loss_fs, loss_out = compute_loss(
+            model, x_coloc, y_coloc, x_fs, y_fs, x_out, y_out, weights
         )
 
-        # need_reweight = epoch > 0 and epoch % reweigh_iter == 0
         total_loss.backward()
-        #
-        # if need_reweight:
-        #     weights = update_loss_weights(model, loss_pde, loss_wall, loss_outer, weights)
 
         optimiser.step()
         scheduler.step()
 
-        if resample_burnin < epoch < resample_cutoff and epoch % resample_iter == 0:
-            x_rar, y_rar = sample_points(model, airfoil_poly)
+        # if resample_burnin < epoch < resample_cutoff and epoch % resample_iter == 0:
+        #     x_rar, y_rar = sample_points(model, airfoil_poly)
 
         if epoch % 500 == 0:
             print(
-                f"Epoch {epoch:5d} | Total: {total_loss.item():.6f}"
-                f"\nPDE: {loss_pde.item():.6f} | Wall: {loss_wall.item():.6f} | Outer: {loss_outer.item():.6f}"
-                f"\nFS Loss: {loss_fs.item():.6f} | Outlet Loss: {loss_out.item():.6f}"
-                f"\nw_wall: {weights['wall']:.2f} | w_ff: {weights['ff']:.2f}\n"
+                f"Epoch {epoch:5d} | Total: {total_loss.item():.6f} | w_ff: {weights['ff']:.2f}"
+                f"\nPDE: {loss_pde.item():.6f} | Outer: {loss_outer.item():.6f}"
+                f"\nFS Loss: {loss_fs.item():.6f} | Outlet Loss: {loss_out.item():.6f}\n"
             )
 
     os.makedirs('data', exist_ok=True)
