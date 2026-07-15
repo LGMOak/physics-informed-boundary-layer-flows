@@ -4,6 +4,7 @@ import numpy as np
 import os
 import shapely
 from shapely.geometry import Polygon
+from scipy.spatial import cKDTree
 
 device = torch.device("cuda" if torch.cuda.is_available() else
                       "xpu" if torch.xpu.is_available() else "cpu")
@@ -116,95 +117,70 @@ def generate_near_wall_points(n_bound, geom_data, airfoil_poly, Re, c=1.0,
     to_tensor = lambda arr: torch.tensor(arr, dtype=torch.float32).view(-1, 1).to(device)
     return to_tensor(x_new[mask]), to_tensor(y_new[mask])
 
+
+def generate_wake_points(n_points, airfoil_poly, x_min=1.0, x_max=5.0, y_min=-0.5, y_max=0.5):
+    """
+    Densely sample the wake region behind the trailing edge.
+    """
+    x = np.random.uniform(x_min, x_max, n_points)
+    y = np.random.uniform(y_min, y_max, n_points)
+
+    pts = shapely.points(x, y)
+    mask = ~shapely.contains(airfoil_poly, pts)
+
+    x_val, y_val = x[mask], y[mask]
+    to_tensor = lambda arr: torch.tensor(arr, dtype=torch.float32).view(-1, 1).to(device)
+
+    return to_tensor(x_val), to_tensor(y_val)
+
+def compute_sdf_weight(x, y, xb, yb, w_max=5.0, epsilon=0.1):
+    """
+    Spatial weighting using geometric distance to the airfoil surface.
+    Weight decays exponentially from w_max at the wall to 1.0 in the far-field.
+    """
+    x_np = x.detach().cpu().numpy().flatten()
+    y_np = y.detach().cpu().numpy().flatten()
+
+    xb_np = xb.detach().cpu().numpy().flatten()
+    yb_np = yb.detach().cpu().numpy().flatten()
+
+    # Quickly find the shortest distance to the boundary
+    tree = cKDTree(np.column_stack([xb_np, yb_np]))
+    dist, _ = tree.query(np.column_stack([x_np, y_np]))
+
+    # Exponential decay
+    weight = 1.0 + (w_max - 1.0) * np.exp(-dist / epsilon)
+
+    return torch.tensor(weight, dtype=torch.float32).view(-1, 1).to(x.device)
+
 def generate_outer_boundaries(n_points=1000, x_min=-3.0, x_max=5.0, y_min=-3.0, y_max=3.0):
     to_tensor = lambda arr: torch.tensor(arr, dtype=torch.float32).view(-1, 1).to(device)
 
     n = n_points // 4
 
-    # Inlet, ceiling, floor enforce u=1 and v=0 (called freestream)
+    # Inlet enforce u=1 and v=0 (called freestream)
     x_in = np.full(n, x_min)
     y_in = np.random.uniform(y_min, y_max, n)
 
+    # Ceiling, floor enforce v=0
     x_ceil = np.random.uniform(x_min, x_max, n)
     y_ceil = np.full(n, y_max)
 
     x_floor = np.random.uniform(x_min, x_max, n)
     y_floor = np.full(n, y_min)
 
-    # freestream boundaries together
-    x_fs = np.concatenate([x_in, x_ceil, x_floor])
-    y_fs = np.concatenate([y_in, y_ceil, y_floor])
-
     # Outlet enforce p=0
     x_out = np.full(n, x_max)
     y_out = np.random.uniform(y_min, y_max, n)
 
-    return to_tensor(x_in), to_tensor(y_in), to_tensor(x_out), to_tensor(y_out)
-
-class NACAAnsatz(nn.Module):
-    def __init__(self, Re, L_margin=3.0, L_floor=0.01, epsilon=1e-4):
-        super().__init__()
-        self.register_buffer('Re', torch.tensor(Re, dtype=torch.float32))
-        self.L_margin = L_margin
-        self.L_floor = L_floor
-        self.epsilon = epsilon
-
-    def naca_camber_thickness_torch(self, xi, xi_safe, m, p, t):
-        # bound xi above 0 to avoid singularity
-        yt = 5.0 * t * (
-                0.2969 * torch.sqrt(xi_safe) -
-                0.1260 * xi -
-                0.3516 * (xi ** 2) +
-                0.2843 * (xi ** 3) -
-                0.1015 * (xi ** 4)
-        )
-
-        # Smooth blend instead of hard boolean mask for camber
-        blend = torch.sigmoid(200.0 * (xi - p))
-        yc_front = (m / (p ** 2 + 1e-8)) * (2 * p * xi - xi ** 2)
-        yc_back = (m / ((1 - p) ** 2 + 1e-8)) * ((1 - 2 * p) + 2 * p * xi - xi ** 2)
-        yc = (1.0 - blend) * yc_front + blend * yc_back
-
-        return yc, yt
-
-    def L_scale(self, xi_safe):
-        delta = 5.0 * torch.sqrt(xi_safe / self.Re) # Blasius scale heuristic
-        return self.L_margin * delta + self.L_floor / torch.sqrt(self.Re)
-
-    def forward(self, x, y, m, p, t, alpha):
-        # Body rotation
-        cos_a = torch.cos(alpha)
-        sin_a = torch.sin(alpha)
-        xi = x * cos_a + y * sin_a
-        eta = y * cos_a - x * sin_a
-
-        xi_safe = 0.5 * (xi + torch.sqrt(xi ** 2 + 4 * self.epsilon ** 2))
-
-        # retrieve camber and thickness
-        yc, yt = self.naca_camber_thickness_torch(xi, xi_safe, m, p, t)
-
-        # surface function
-        F = (eta - yc) ** 2 - yt ** 2
-
-        # distance to the camber line
-        d_c = torch.sqrt((eta - yc) ** 2 + 1e-8)
-
-        d_surf = F / (d_c + yt + 1e-8)
-
-        # Rescale to match freestream
-        sharpness = 200.0
-        outside = torch.nn.functional.softplus(sharpness * (xi - 1.0)) + \
-                  torch.nn.functional.softplus(sharpness * (0.0 - xi))
-        d_eff = d_surf + outside
-
-        # gate [0,1]
-        L_xi = self.L_scale(xi_safe)
-        phi_wall = torch.tanh(torch.relu(d_eff) / L_xi)
-        return phi_wall
+    return (to_tensor(x_in), to_tensor(y_in),
+            to_tensor(x_ceil), to_tensor(y_ceil),
+            to_tensor(x_floor), to_tensor(y_floor),
+            to_tensor(x_out), to_tensor(y_out))
 
 class ViscousPINN(nn.Module):
     def __init__(self, Re, m=0.0, p=0.0, t=0.12, alpha=0.0,
-                 input_dim=2, hidden_dim=64, output_dim=2, num_layers=5):
+                 input_dim=2, hidden_dim=128, output_dim=2, num_layers=8):
         super().__init__()
         # non-learnable known parameters
         self.register_buffer('Re', torch.tensor(Re, dtype=torch.float32))
@@ -212,8 +188,6 @@ class ViscousPINN(nn.Module):
         self.register_buffer('p', torch.tensor(p, dtype=torch.float32))
         self.register_buffer('t', torch.tensor(t, dtype=torch.float32))
         self.register_buffer('alpha', torch.tensor(alpha, dtype=torch.float32))
-
-        self.ansatz = NACAAnsatz(Re=Re)
 
         self.phi = nn.Tanh()
         self.m_gate = nn.Linear(input_dim, hidden_dim)
@@ -239,23 +213,19 @@ class ViscousPINN(nn.Module):
             h = (1.0 - z) * m + z * n
         raw = self.last_layer(h)
 
-
-        # geometric gate
-        phi_wall = self.ansatz(x, y, self.m, self.p, self.t, self.alpha)
-
         # calculate baseline freestream
         psi_bg = self.background_flow(x, y, self.alpha)
 
-        # hard constraint
-        psi_out = (phi_wall ** 2) * (psi_bg + raw[:, 0:1])
+        # learn perturbation from freestream
+        psi_out = psi_bg + raw[:, 0:1]
         p_out = raw[:, 1:2]
 
         return psi_out, p_out
 
 def get_velocity_pressure(model, x, y):
     """Retrieve the velocity components u,v and pressure p from the stream function"""
-    x.requires_grad_(True)
-    y.requires_grad_(True)
+    x = x.clone().requires_grad_(True)
+    y = y.clone().requires_grad_(True)
     psi, p = model(x, y)
 
     u = torch.autograd.grad(psi, y, torch.ones_like(psi), create_graph=True)[0]
@@ -267,6 +237,9 @@ def compute_pde_residuals(model, x, y):
     """
     Steady incompressible Navier-Stokes residuals.
     """
+    x = x.clone().requires_grad_(True)
+    y = y.clone().requires_grad_(True)
+
     psi, u, v, p = get_velocity_pressure(model, x, y)
 
     def grad(f, wrt):
@@ -290,32 +263,32 @@ def compute_pde_residuals(model, x, y):
     return mom_x ** 2 + mom_y ** 2
 
 
-def compute_loss_terms(model, x_coloc, y_coloc, x_fs, y_fs, x_out, y_out):
-    loss_pde = torch.mean(compute_pde_residuals(model, x_coloc, y_coloc))
+def compute_loss_terms(model, x_coloc, y_coloc, x_in, y_in, x_ceil, y_ceil, x_floor, y_floor, x_out, y_out,
+                       x_bnd, y_bnd, sdf_weights):
+    pde_res = compute_pde_residuals(model, x_coloc, y_coloc)
+    loss_pde = torch.mean(sdf_weights * pde_res)
 
     # Wall no-slip
-    # psi_b, u_b, v_b, _ = get_velocity_pressure(model, x_bnd, y_bnd)
-    # loss_wall = torch.mean(u_b ** 2 + v_b ** 2 + psi_b ** 2)
+    psi_b, u_b, v_b, _ = get_velocity_pressure(model, x_bnd, y_bnd)
+    loss_wall = torch.mean(u_b ** 2 + v_b ** 2 + psi_b ** 2)
 
     # Freestream (inlet far-field)
-    _, u_fs, v_fs, _ = get_velocity_pressure(model, x_fs, y_fs)
-    loss_fs = torch.mean((u_fs - 1.0) ** 2 + v_fs ** 2)
+    _, u_in, v_in, _ = get_velocity_pressure(model, x_in, y_in)
+    loss_inlet = torch.mean((u_in - 1.0) ** 2 + v_in ** 2)
+
+    # Ceiling/floor slip conditions
+    _, _, v_ceil, _ = get_velocity_pressure(model, x_ceil, y_ceil)
+    _, _, v_floor, _ = get_velocity_pressure(model, x_floor, y_floor)
+    loss_slip = torch.mean(v_ceil ** 2) + torch.mean(v_floor ** 2)
+
+    # combine
+    loss_fs = loss_inlet + loss_slip
 
     # Outlet (zero pressure)
     _, _, _, p_out = get_velocity_pressure(model, x_out, y_out)
     loss_out = torch.mean(p_out ** 2)
 
-    return loss_pde, loss_fs, loss_out
-
-def compute_loss(model, x_coloc, y_coloc, x_fs, y_fs, x_out, y_out, weights):
-
-    loss_pde, loss_fs, loss_out = compute_loss_terms(
-        model, x_coloc, y_coloc, x_fs, y_fs, x_out, y_out)
-
-    loss_outer = loss_fs + loss_out
-
-    total = weights['pde'] * loss_pde + weights['ff'] * loss_outer
-    return total, loss_pde, loss_outer, loss_fs, loss_out
+    return loss_pde, loss_wall, loss_fs, loss_out
 
 
 def sample_points(model, airfoil_poly, n_new=1000, n_candidates=20000,
@@ -331,8 +304,8 @@ def sample_points(model, airfoil_poly, n_new=1000, n_candidates=20000,
     pts = shapely.points(x_cand_raw, y_cand_raw)
     mask = ~shapely.contains(airfoil_poly, pts)
 
-    x_cand = torch.tensor(x_cand_raw[mask], dtype=torch.float32).view(-1, 1).to(device).requires_grad_(True)
-    y_cand = torch.tensor(y_cand_raw[mask], dtype=torch.float32).view(-1, 1).to(device).requires_grad_(True)
+    x_cand = torch.tensor(x_cand_raw[mask], dtype=torch.float32).view(-1, 1).to(device)
+    y_cand = torch.tensor(y_cand_raw[mask], dtype=torch.float32).view(-1, 1).to(device)
 
     # Find the worst errors
     cand_res = compute_pde_residuals(model, x_cand, y_cand).detach().squeeze()
@@ -350,52 +323,136 @@ def train(m=0.0, p=0.0, t=0.12, alpha=0.0, Re=1000.0, num_boundary=400):
 
     x_bnd, y_bnd, nx_bnd, ny_bnd, airfoil_poly, geom_data = generate_naca_polygon(num_boundary, m, p, t, c)
 
-    x_fs, y_fs, x_out, y_out = generate_outer_boundaries(1000)
+    x_in, y_in, x_ceil, y_ceil, x_floor, y_floor, x_out, y_out = generate_outer_boundaries(1000)
     x_core, y_core = generate_collocation_points(6000, airfoil_poly)
     x_wall_band, y_wall_band = generate_near_wall_points(6, geom_data, airfoil_poly, Re=Re, c=c)
-    x_core = torch.cat([x_core, x_wall_band], dim=0)
-    y_core = torch.cat([y_core, y_wall_band], dim=0)
+    x_wake, y_wake = generate_wake_points(3000, airfoil_poly)
+
+
+    x_core = torch.cat([x_core, x_wall_band, x_wake], dim=0)
+    y_core = torch.cat([y_core, y_wall_band, y_wake], dim=0)
+
+    # distance-based weights for interior residuals
+    sdf_weight_core = compute_sdf_weight(x_core, y_core, x_bnd, y_bnd)
 
     # empty RAR points initialisation
     x_rar = torch.empty(0, 1).to(device)
     y_rar = torch.empty(0, 1).to(device)
+    sdf_weight_rar = torch.empty(0, 1).to(device)
+    print(f"fixed distance-based weight: {sdf_weight_core.shape[0]} points")
+
 
     model = ViscousPINN(Re=Re, m=m, p=p, t=t, alpha=alpha).to(device)
+
     optimiser = torch.optim.Adam(model.parameters(), lr=1e-3)
-    scheduler = torch.optim.lr_scheduler.ExponentialLR(optimiser, gamma=0.999)
+    scheduler = torch.optim.lr_scheduler.ExponentialLR(optimiser, gamma=0.9999)
 
-    epochs = 10000
-    resample_iter = 500
-    resample_burnin = 300
-    resample_cutoff = 2500 # let model converge
+    # initialise weights for learning rate annealing
+    w_wall = 10.0
+    w_fs = 10.0
+    w_out = 1.0
+    alpha_ema = 0.1
 
+    epochs = 20000
 
-    weights = {'pde': 1.0, 'ff': 10}
+    resample_iter = 1000
+    resample_burnin = 2000
+    resample_cutoff = 16000
 
+    print("Starting Phase 1: Adam Optimisation...")
     for epoch in range(epochs + 1):
-        optimiser.zero_grad()
-
         x_coloc = torch.cat([x_core, x_rar], dim=0)
         y_coloc = torch.cat([y_core, y_rar], dim=0)
+        weight_coloc = torch.cat([sdf_weight_core, sdf_weight_rar], dim=0)
 
-        total_loss, loss_pde, loss_outer, loss_fs, loss_out = compute_loss(
-            model, x_coloc, y_coloc, x_fs, y_fs, x_out, y_out, weights
+        loss_pde, loss_wall, loss_fs, loss_out = compute_loss_terms(
+            model, x_coloc, y_coloc, x_in, y_in, x_ceil, y_ceil, x_floor, y_floor, x_out, y_out,
+            x_bnd, y_bnd, weight_coloc
         )
 
-        total_loss.backward()
+        # Gradient annealing algorithm
+        if epoch % 10 == 0 and epoch > 0:
+            # PDE gradients
+            optimiser.zero_grad()
+            loss_pde.backward(retain_graph=True)
+            grad_pde = model.last_layer.weight.grad.clone()
 
+            # wall gradients
+            optimiser.zero_grad()
+            loss_wall.backward(retain_graph=True)
+            grad_wall = model.last_layer.weight.grad.clone()
+
+            # loss balancing
+            max_pde = torch.max(torch.abs(grad_pde))
+            mean_wall = torch.mean(torch.abs(grad_wall))
+            hat_w_wall = max_pde / (mean_wall + 1e-8)
+
+            w_wall = (1.0 - alpha_ema) * w_wall + alpha_ema * hat_w_wall.item()
+
+        optimiser.zero_grad()
+        total_loss = loss_pde + (w_wall * loss_wall) + (w_fs * loss_fs) + (w_out * loss_out)
+        total_loss.backward()
         optimiser.step()
         scheduler.step()
 
-        # if resample_burnin < epoch < resample_cutoff and epoch % resample_iter == 0:
-        #     x_rar, y_rar = sample_points(model, airfoil_poly)
+        # Residual Adaptive Refinement (RAR)
+        if resample_burnin < epoch < resample_cutoff and epoch % resample_iter == 0:
+            print(f"RAR Triggered at Epoch {epoch}")
+            x_new, y_new = sample_points(model, airfoil_poly, n_new=1000)
+            x_rar = torch.cat([x_rar, x_new], dim=0)
+            y_rar = torch.cat([y_rar, y_new], dim=0)
+
+            # Compute weights for the newly added RAR points
+            sdf_weight_rar = compute_sdf_weight(x_rar, y_rar, x_bnd, y_bnd)
 
         if epoch % 500 == 0:
             print(
-                f"Epoch {epoch:5d} | Total: {total_loss.item():.6f} | w_ff: {weights['ff']:.2f}"
-                f"\nPDE: {loss_pde.item():.6f} | Outer: {loss_outer.item():.6f}"
-                f"\nFS Loss: {loss_fs.item():.6f} | Outlet Loss: {loss_out.item():.6f}\n"
+                f"Adam Epoch {epoch:5d} | Total: {total_loss.item():.6f}"
+                f" | PDE: {loss_pde.item():.6f} | Wall: {loss_wall.item():.6f}"
+                f" | w_wall: {w_wall:.2f} | w_fs: {w_fs:.2f} | w_wall: {w_out:.2f}"
             )
+
+    print("\nStarting Phase 2: L-BFGS Optimization...")
+
+    # L-BFGS strictly targets network weights, not the self-adaptive lambda
+    lbfgs_optim = torch.optim.LBFGS(
+        model.parameters(),
+        lr=0.5,
+        max_iter=5000,
+        max_eval=6250,
+        history_size=50,
+        tolerance_grad=1e-7,
+        tolerance_change=1e-9,
+        line_search_fn="strong_wolfe"
+    )
+
+    lbfgs_iter = 0
+
+    def closure():
+        nonlocal lbfgs_iter
+        lbfgs_optim.zero_grad()
+
+        # Use the final assembled collocation grid from Phase 1
+        x_coloc = torch.cat([x_core, x_rar], dim=0)
+        y_coloc = torch.cat([y_core, y_rar], dim=0)
+        weight_coloc = torch.cat([sdf_weight_core, sdf_weight_rar], dim=0)
+
+        loss_pde, loss_wall, loss_fs, loss_out = compute_loss_terms(
+            model, x_coloc, y_coloc, x_in, y_in, x_ceil, y_ceil, x_floor, y_floor, x_out, y_out,
+            x_bnd, y_bnd, weight_coloc
+        )
+
+        total_loss = loss_pde + (w_wall * loss_wall) + (w_fs * loss_fs) + (w_out * loss_out)
+        total_loss.backward()
+
+        lbfgs_iter += 1
+        if lbfgs_iter % 100 == 0:
+            print(f"L-BFGS Iter {lbfgs_iter:5d} | Total: {total_loss.item():.6f} | PDE: {loss_pde.item():.6f}")
+
+        return total_loss
+
+    lbfgs_optim.step(closure)
+    print("Training Complete!")
 
     os.makedirs('data', exist_ok=True)
     torch.save(model.state_dict(), f'data/viscous_pinn_{tag}_Re{int(Re)}.pth')
@@ -404,10 +461,10 @@ def train(m=0.0, p=0.0, t=0.12, alpha=0.0, Re=1000.0, num_boundary=400):
     np.savez(f'data/coloc_points_{tag}_Re{int(Re)}.npz',
              x=x_coloc.detach().cpu().numpy().flatten(),
              y=y_coloc.detach().cpu().numpy().flatten(),
+             sdf_weight=weight_coloc.detach().cpu().numpy().flatten(),
              n_protected=int(x_coloc.shape[0] * 0.5))
 
-
 if __name__ == "__main__":
-    train(m=0.0, p=0.0, t=0.12, Re=1000.0)
+    train(m=0.0, p=0.0, t=0.12, Re=200)
 
     # train(m=0.02, p=0.4, t=0.12, Re=1000.0)

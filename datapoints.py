@@ -64,4 +64,4 @@ def plot_domain(m=0.0, p=0.0, t=0.12, Re=1000.0, use_saved=True):
     plt.close(fig)
 
 if __name__ == "__main__":
-    plot_domain(m=0.0, p=0.0, t=0.12, Re=1000.0)
+    plot_domain(m=0.0, p=0.0, t=0.12, Re=200.0)
