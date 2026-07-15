@@ -1,64 +1,18 @@
 Training on: cuda
-Training viscous NACA 0012, Re=200
-lambda_wall: 798 points
-fixed distance-based weight: 13794 points
-Starting Phase 1: Adam Optimization...
-Adam Epoch     0 | Total: 10.015089 | PDE: 0.000000 | Wall: 1.001509 | Max Lam: 1.00
-Adam Epoch   500 | Total: 0.001240 | PDE: 0.001192 | Wall: 0.000002 | Max Lam: 1.00
-Adam Epoch  1000 | Total: 0.000429 | PDE: 0.000417 | Wall: 0.000001 | Max Lam: 1.00
-Adam Epoch  1500 | Total: 0.000232 | PDE: 0.000223 | Wall: 0.000001 | Max Lam: 1.00
-Adam Epoch  2000 | Total: 0.000204 | PDE: 0.000160 | Wall: 0.000001 | Max Lam: 1.00
-Adam Epoch  2500 | Total: 0.002660 | PDE: 0.000123 | Wall: 0.000252 | Max Lam: 4.18
---- RAR Triggered at Epoch 3000 ---
-Adam Epoch  3000 | Total: 0.005306 | PDE: 0.000100 | Wall: 0.000507 | Max Lam: 5.61
-Adam Epoch  3500 | Total: 0.010226 | PDE: 0.000422 | Wall: 0.000979 | Max Lam: 6.94
---- RAR Triggered at Epoch 4000 ---
-Adam Epoch  4000 | Total: 0.006108 | PDE: 0.000357 | Wall: 0.000570 | Max Lam: 8.36
-Adam Epoch  4500 | Total: 0.003879 | PDE: 0.000473 | Wall: 0.000335 | Max Lam: 9.69
---- RAR Triggered at Epoch 5000 ---
-Adam Epoch  5000 | Total: 0.003603 | PDE: 0.000420 | Wall: 0.000313 | Max Lam: 11.13
-Adam Epoch  5500 | Total: 0.000641 | PDE: 0.000511 | Wall: 0.000008 | Max Lam: 12.48
---- RAR Triggered at Epoch 6000 ---
-Adam Epoch  6000 | Total: 0.001449 | PDE: 0.000392 | Wall: 0.000104 | Max Lam: 13.75
-Adam Epoch  6500 | Total: 0.016206 | PDE: 0.000526 | Wall: 0.001560 | Max Lam: 14.92
---- RAR Triggered at Epoch 7000 ---
-Adam Epoch  7000 | Total: 0.002027 | PDE: 0.000486 | Wall: 0.000151 | Max Lam: 16.12
-Adam Epoch  7500 | Total: 0.001851 | PDE: 0.000548 | Wall: 0.000125 | Max Lam: 17.29
---- RAR Triggered at Epoch 8000 ---
-Adam Epoch  8000 | Total: 0.001556 | PDE: 0.000525 | Wall: 0.000100 | Max Lam: 18.41
-Adam Epoch  8500 | Total: 0.001903 | PDE: 0.000561 | Wall: 0.000127 | Max Lam: 19.53
---- RAR Triggered at Epoch 9000 ---
-Adam Epoch  9000 | Total: 0.001561 | PDE: 0.000537 | Wall: 0.000083 | Max Lam: 20.55
-Adam Epoch  9500 | Total: 0.001101 | PDE: 0.000566 | Wall: 0.000045 | Max Lam: 21.68
---- RAR Triggered at Epoch 10000 ---
-Adam Epoch 10000 | Total: 0.017362 | PDE: 0.000530 | Wall: 0.001681 | Max Lam: 22.59
-Adam Epoch 10500 | Total: 0.000703 | PDE: 0.000554 | Wall: 0.000014 | Max Lam: 23.44
---- RAR Triggered at Epoch 11000 ---
-Adam Epoch 11000 | Total: 0.000719 | PDE: 0.000538 | Wall: 0.000012 | Max Lam: 24.40
-Adam Epoch 11500 | Total: 0.000909 | PDE: 0.000580 | Wall: 0.000032 | Max Lam: 25.32
---- RAR Triggered at Epoch 12000 ---
-Adam Epoch 12000 | Total: 0.001517 | PDE: 0.000564 | Wall: 0.000092 | Max Lam: 26.32
-Adam Epoch 12500 | Total: 0.006457 | PDE: 0.000591 | Wall: 0.000584 | Max Lam: 27.30
---- RAR Triggered at Epoch 13000 ---
-Adam Epoch 13000 | Total: 0.001279 | PDE: 0.000589 | Wall: 0.000067 | Max Lam: 28.31
-Adam Epoch 13500 | Total: 0.000865 | PDE: 0.000603 | Wall: 0.000025 | Max Lam: 29.36
---- RAR Triggered at Epoch 14000 ---
-Adam Epoch 14000 | Total: 0.003311 | PDE: 0.000598 | Wall: 0.000269 | Max Lam: 30.33
-Adam Epoch 14500 | Total: 0.000750 | PDE: 0.000622 | Wall: 0.000011 | Max Lam: 31.43
---- RAR Triggered at Epoch 15000 ---
-Adam Epoch 15000 | Total: 0.001615 | PDE: 0.000607 | Wall: 0.000098 | Max Lam: 32.57
-Adam Epoch 15500 | Total: 0.001449 | PDE: 0.000621 | Wall: 0.000081 | Max Lam: 33.47
-Adam Epoch 16000 | Total: 0.000986 | PDE: 0.000614 | Wall: 0.000036 | Max Lam: 34.37
-Adam Epoch 16500 | Total: 0.001025 | PDE: 0.000597 | Wall: 0.000041 | Max Lam: 35.43
-Adam Epoch 17000 | Total: 0.007300 | PDE: 0.000586 | Wall: 0.000670 | Max Lam: 36.33
-Adam Epoch 17500 | Total: 0.000628 | PDE: 0.000565 | Wall: 0.000004 | Max Lam: 37.50
-Adam Epoch 18000 | Total: 0.001482 | PDE: 0.000539 | Wall: 0.000093 | Max Lam: 38.48
-Adam Epoch 18500 | Total: 0.009264 | PDE: 0.000520 | Wall: 0.000872 | Max Lam: 39.49
-Adam Epoch 19000 | Total: 0.001684 | PDE: 0.000499 | Wall: 0.000117 | Max Lam: 40.57
-Adam Epoch 19500 | Total: 0.000627 | PDE: 0.000487 | Wall: 0.000013 | Max Lam: 41.64
-Adam Epoch 20000 | Total: 0.000535 | PDE: 0.000476 | Wall: 0.000005 | Max Lam: 42.64
 
-Starting Phase 2: L-BFGS Optimization...
-Training Complete!
-Saved: data/viscous_pinn_0012_Re200.pth
-Saved: data/wall_weights_0012_Re200.npz
+--- Training Simple Viscous NACA 0012, Re=200 ---
+Phase 1: Adam...
+Epoch     0 | Loss: 12.510427
+Epoch   500 | Loss: 0.041812
+Epoch  1000 | Loss: 0.019601
+Epoch  1500 | Loss: 0.010956
+Epoch  2000 | Loss: 0.008655
+Epoch  2500 | Loss: 0.007751
+Epoch  3000 | Loss: 0.007302
+Epoch  3500 | Loss: 0.007970
+Epoch  4000 | Loss: 0.006922
+Epoch  4500 | Loss: 0.006680
+Epoch  5000 | Loss: 0.006509
+
+Phase 2: L-BFGS...
+Training Complete! Final Loss: 0.000640
