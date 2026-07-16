@@ -109,7 +109,6 @@ def compare_foam_and_pinn(vtk_path, model_path, Re=200.0, m=0.0, p=0.0, t=0.12, 
 
 
 if __name__ == "__main__":
-    # Update these to match a specific trained run / VTK export
     VTK_FILE = "data/openfoam_naca_case_1235.vtk"
     TAG = "0012"
     RE = 200.0
@@ -120,4 +119,22 @@ if __name__ == "__main__":
         model_path=PINN_MODEL,
         Re=RE,
         resolution=250,
+        m=0.0,
+        p=0.0,
+        t=0.12
+    )
+
+    VTK_FILE = "data/openFOAM_1218.vtk"
+    TAG = "2412"
+    RE = 200.0
+    PINN_MODEL = f"data/viscous_pinn_{TAG}_Re{int(RE)}.pth"
+
+    compare_foam_and_pinn(
+        vtk_path=VTK_FILE,
+        model_path=PINN_MODEL,
+        Re=RE,
+        resolution=250,
+        m=0.02,  # <--- Added!
+        p=0.4,   # <--- Added!
+        t=0.12
     )

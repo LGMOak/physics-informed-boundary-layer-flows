@@ -7,12 +7,40 @@ import gmsh
 import numpy as np
 
 # ---------- Airfoil geometry (same formula as naca_pinn.py, m=0, p=0, t=0.12) ----------
-def naca_coords(t=0.12, n=160, c=1.0):
+def naca_coords(m=0.02, p=0.4, t=0.12, n=160, c=1.0):
+    """
+    m: max camber (e.g. NACA 2412 -> m=0.02)
+    p: location of max camber, tenths of chord (e.g. 2412 -> p=0.4)
+    t: max thickness (2412 -> t=0.12)
+    """
     beta = np.linspace(0, np.pi, n)
     x = (1 - np.cos(beta)) / 2
+
     yt = 5 * t * (0.2969*np.sqrt(x) - 0.1260*x - 0.3516*x**2 + 0.2843*x**3 - 0.1015*x**4)
-    xu, yu = x, yt
-    xl, yl = x, -yt
+
+    if m == 0.0 or p == 0.0:
+        # symmetric case - your original behaviour
+        yc = np.zeros_like(x)
+        dyc_dx = np.zeros_like(x)
+    else:
+        yc = np.where(
+            x < p,
+            (m/p**2) * (2*p*x - x**2),
+            (m/(1-p)**2) * ((1 - 2*p) + 2*p*x - x**2)
+        )
+        dyc_dx = np.where(
+            x < p,
+            (2*m/p**2) * (p - x),
+            (2*m/(1-p)**2) * (p - x)
+        )
+
+    theta = np.arctan(dyc_dx)
+
+    xu = x - yt*np.sin(theta)
+    yu = yc + yt*np.cos(theta)
+    xl = x + yt*np.sin(theta)
+    yl = yc - yt*np.cos(theta)
+
     xb = np.concatenate([xu, xl[::-1][1:-1]]) * c
     yb = np.concatenate([yu, yl[::-1][1:-1]]) * c
     return xb, yb

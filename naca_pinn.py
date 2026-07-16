@@ -152,11 +152,34 @@ def compute_loss(model, x_coloc, y_coloc, x_in, y_in, x_ceil, y_ceil, x_floor, y
 
     return loss_pde + (10.0 * loss_bc)
 
+def sample_points(model, x_coloc, y_coloc, airfoil_poly, n_add=500, n_candidate_pool=10000):
+    """
+    Evaluates the PDE residual on a large candidate pool and appends the
+    points with the highest error to the training set.
+    """
+    model.eval()
+
+    # Generate a large random candidate pool
+    x_cand, y_cand = generate_collocation_points(n_candidate_pool, airfoil_poly)
+
+    # Evaluate residuals on the candidate pool
+    cand_res = compute_pde_residuals(model, x_cand, y_cand).detach().squeeze()
+
+    # Sort by highest residual and select the top n_add indices
+    add_idx = torch.argsort(cand_res, descending=True)[:n_add]
+
+    # Append to existing collocation tensors
+    x_new = torch.cat([x_coloc, x_cand[add_idx]], dim=0)
+    y_new = torch.cat([y_coloc, y_cand[add_idx]], dim=0)
+
+    model.train()
+    return x_new, y_new
+
 
 def train(m=0.0, p=0.0, t=0.12, Re=200.0):
     c = 1.0
     tag = f"{int(m * 100)}{int(p * 10)}{int(t * 100):02d}"
-    print(f"\n--- Training Simple Viscous NACA {tag}, Re={Re:.0f} ---")
+    print(f"\nTraining Viscous NACA {tag}, Re={Re:.0f}")
 
     # Generate static points
     x_bnd, y_bnd, airfoil_poly = generate_naca_polygon(500, m, p, t, c)
@@ -166,6 +189,10 @@ def train(m=0.0, p=0.0, t=0.12, Re=200.0):
     model = ViscousPINN(Re=Re).to(device)
     optimiser = torch.optim.Adam(model.parameters(), lr=1e-3)
     epochs = 5000
+
+    rar_start_epoch = 1500
+    rar_interval = 1000
+    n_add_per_rar = 200
 
     print("Phase 1: Adam...")
     for epoch in range(epochs + 1):
@@ -177,6 +204,14 @@ def train(m=0.0, p=0.0, t=0.12, Re=200.0):
 
         if epoch % 500 == 0:
             print(f"Epoch {epoch:5d} | Loss: {loss.item():.6f}")
+
+        if rar_start_epoch <= epoch < epochs and epoch % rar_interval == 0:
+            x_coloc, y_coloc = sample_points(
+                model, x_coloc, y_coloc, airfoil_poly,
+                n_add=n_add_per_rar,
+                n_candidate_pool=10000
+            )
+            print(f"RAR Added {n_add_per_rar} high-error points. New dataset size: {x_coloc.shape[0]}")
 
     print("\nPhase 2: L-BFGS...")
     lbfgs_optim = torch.optim.LBFGS(model.parameters(), lr=0.5, max_iter=2000, line_search_fn="strong_wolfe")
@@ -195,11 +230,13 @@ def train(m=0.0, p=0.0, t=0.12, Re=200.0):
     print(f"Training Complete! Final Loss: {final_loss.item():.6f}")
 
     os.makedirs('data', exist_ok=True)
-    torch.save(model.state_dict(), f'data/simple_viscous_pinn_{tag}_Re{int(Re)}.pth')
+    torch.save(model.state_dict(), f'data/viscous_pinn_{tag}_Re{int(Re)}.pth')
 
-    np.savez(f'data/simple_coloc_points_{tag}_Re{int(Re)}.npz',
+    np.savez(f'data/coloc_points_{tag}_Re{int(Re)}.npz',
              x=x_coloc.detach().cpu().numpy().flatten(),
              y=y_coloc.detach().cpu().numpy().flatten())
 
 if __name__ == "__main__":
     train(m=0.0, p=0.0, t=0.12, Re=200.0)
+
+    train(m=0.02, p=0.4, t=0.12, Re=200.0)

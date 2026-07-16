@@ -75,3 +75,4 @@ def plot_domain(m=0.0, p=0.0, t=0.12, Re=200.0, coloc_path=None, show_outer=True
 
 if __name__ == "__main__":
     plot_domain(m=0.0, p=0.0, t=0.12, Re=200.0)
+    plot_domain(m=0.02, p=0.4, t=0.12, Re=200.0)
