@@ -154,8 +154,7 @@ def compute_loss(model, x_coloc, y_coloc, x_in, y_in, x_ceil, y_ceil, x_floor, y
 
 def sample_points(model, x_coloc, y_coloc, airfoil_poly, n_add=500, n_candidate_pool=10000):
     """
-    Evaluates the PDE residual on a large candidate pool and appends the
-    points with the highest error to the training set.
+    Probabilistic point sampling based on residual
     """
     model.eval()
 
@@ -163,10 +162,10 @@ def sample_points(model, x_coloc, y_coloc, airfoil_poly, n_add=500, n_candidate_
     x_cand, y_cand = generate_collocation_points(n_candidate_pool, airfoil_poly)
 
     # Evaluate residuals on the candidate pool
-    cand_res = compute_pde_residuals(model, x_cand, y_cand).detach().squeeze()
+    res = compute_pde_residuals(model, x_cand, y_cand).detach().squeeze()
 
-    # Sort by highest residual and select the top n_add indices
-    add_idx = torch.argsort(cand_res, descending=True)[:n_add]
+    probs = res / (res.sum() + 1e-9)
+    add_idx = torch.multinomial(probs, n_add, replacement=False)
 
     # Append to existing collocation tensors
     x_new = torch.cat([x_coloc, x_cand[add_idx]], dim=0)
@@ -176,23 +175,26 @@ def sample_points(model, x_coloc, y_coloc, airfoil_poly, n_add=500, n_candidate_
     return x_new, y_new
 
 
+
 def train(m=0.0, p=0.0, t=0.12, Re=200.0):
     c = 1.0
     tag = f"{int(m * 100)}{int(p * 10)}{int(t * 100):02d}"
     print(f"\nTraining Viscous NACA {tag}, Re={Re:.0f}")
 
     # Generate static points
-    x_bnd, y_bnd, airfoil_poly = generate_naca_polygon(500, m, p, t, c)
-    x_in, y_in, x_ceil, y_ceil, x_floor, y_floor, x_out, y_out = generate_outer_boundaries(1000)
-    x_coloc, y_coloc = generate_collocation_points(5000, airfoil_poly)
+    x_bnd, y_bnd, airfoil_poly = generate_naca_polygon(1000, m, p, t, c)
+    x_in, y_in, x_ceil, y_ceil, x_floor, y_floor, x_out, y_out = generate_outer_boundaries(4000)
+    x_coloc, y_coloc = generate_collocation_points(12000, airfoil_poly)
 
     model = ViscousPINN(Re=Re).to(device)
     optimiser = torch.optim.Adam(model.parameters(), lr=1e-3)
-    epochs = 5000
+    scheduler = torch.optim.lr_scheduler.ExponentialLR(optimiser, gamma=0.9998)
+    epochs = 20000
 
-    rar_start_epoch = 1500
-    rar_interval = 1000
-    n_add_per_rar = 200
+    rad_start_epoch = 4000
+    rad_interval = 2000
+    n_add_per_rad = 1000
+    rad_stop_epoch = 16000
 
     print("Phase 1: Adam...")
     for epoch in range(epochs + 1):
@@ -201,20 +203,21 @@ def train(m=0.0, p=0.0, t=0.12, Re=200.0):
                             y_bnd)
         loss.backward()
         optimiser.step()
+        scheduler.step()
 
         if epoch % 500 == 0:
             print(f"Epoch {epoch:5d} | Loss: {loss.item():.6f}")
 
-        if rar_start_epoch <= epoch < epochs and epoch % rar_interval == 0:
+        if rad_start_epoch <= epoch <= rad_stop_epoch and epoch % rad_interval == 0:
             x_coloc, y_coloc = sample_points(
                 model, x_coloc, y_coloc, airfoil_poly,
-                n_add=n_add_per_rar,
-                n_candidate_pool=10000
+                n_add=n_add_per_rad,
+                n_candidate_pool=25000
             )
-            print(f"RAR Added {n_add_per_rar} high-error points. New dataset size: {x_coloc.shape[0]}")
+            print(f"RAR Added {n_add_per_rad} high-error points. New dataset size: {x_coloc.shape[0]}")
 
     print("\nPhase 2: L-BFGS...")
-    lbfgs_optim = torch.optim.LBFGS(model.parameters(), lr=0.5, max_iter=2000, line_search_fn="strong_wolfe")
+    lbfgs_optim = torch.optim.LBFGS(model.parameters(), lr=0.5, max_iter=5000, line_search_fn="strong_wolfe")
 
     def closure():
         lbfgs_optim.zero_grad()
