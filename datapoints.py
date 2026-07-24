@@ -23,6 +23,14 @@ def plot_domain(m=0.0, p=0.0, t=0.12, Re=200.0, coloc_path=None, show_outer=True
     print(f"Loading collocation points from {coloc_path}")
     data = np.load(coloc_path)
     x_coloc, y_coloc = data['x'], data['y']
+    labels = data['labels'] if 'labels' in data else np.zeros_like(x_coloc)
+
+    point_groups = [
+        (0, 'Background', 'steelblue'),
+        (1, 'Wake', 'darkorange'),
+        (2, 'Surface', 'purple'),
+        (3, 'RAD', 'crimson'),
+    ]
 
     # Airfoil boundary (closed loop for fill/outline)
     x_bnd, y_bnd, _ = generate_naca_polygon(num_points=500, m=m, p=p, t=t, c=1.0)
@@ -36,21 +44,19 @@ def plot_domain(m=0.0, p=0.0, t=0.12, Re=200.0, coloc_path=None, show_outer=True
                  fontsize=14, fontweight='bold')
 
     for ax, xlim, ylim, title in [
-        (ax1, (-1.6, 3.1), (-1.6, 1.6), 'Full Domain'),
+        (ax1, (-3.1, 5.1), (-3.1, 3.1), 'Full Domain'),
         (ax2, (-0.5, 1.5), (-0.8, 0.8), 'Near-Field Distribution'),
     ]:
-        ax.scatter(x_coloc, y_coloc, s=3, c='steelblue', alpha=0.4, label='Interior Collocation')
+        for value, lbl, colour in point_groups:
+            mask = labels == value
+            if mask.any():
+                ax.scatter(x_coloc[mask], y_coloc[mask], s=3, c=colour, alpha=0.4, label=lbl)
 
         if show_outer:
             x_in, y_in, x_ceil, y_ceil, x_floor, y_floor, x_out, y_out = generate_outer_boundaries(800)
-            for xb, yb, lbl, colour in [
-                (x_in, y_in, 'Inlet', 'seagreen'),
-                (x_ceil, y_ceil, 'Ceiling', 'darkorange'),
-                (x_floor, y_floor, 'Floor', 'darkorange'),
-                (x_out, y_out, 'Outlet', 'purple'),
-            ]:
-                ax.scatter(xb.cpu().numpy(), yb.cpu().numpy(), s=4, alpha=0.5,
-                           c=colour, label=lbl)
+            x_bnd_pts = np.concatenate([t.cpu().numpy().flatten() for t in (x_in, x_ceil, x_floor, x_out)])
+            y_bnd_pts = np.concatenate([t.cpu().numpy().flatten() for t in (y_in, y_ceil, y_floor, y_out)])
+            ax.scatter(x_bnd_pts, y_bnd_pts, s=4, alpha=0.5, c='seagreen', label='Domain Boundary')
 
         ax.fill(x_bnd_np, y_bnd_np, color='white', edgecolor='black', linewidth=1.5,
                 zorder=5, label='Airfoil')
@@ -60,9 +66,9 @@ def plot_domain(m=0.0, p=0.0, t=0.12, Re=200.0, coloc_path=None, show_outer=True
         ax.set_xlim(*xlim)
         ax.set_ylim(*ylim)
 
-    # de-duplicate legend entries (ceiling/floor share a colour/label pair)
-    handles, labels = ax1.get_legend_handles_labels()
-    seen = dict(zip(labels, handles))
+    # de-duplicate legend entries
+    handles, legend_labels = ax1.get_legend_handles_labels()
+    seen = dict(zip(legend_labels, handles))
     ax1.legend(seen.values(), seen.keys(), loc='upper right', fontsize=8, ncol=2)
 
     os.makedirs('figures', exist_ok=True)

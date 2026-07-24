@@ -2,108 +2,64 @@ Training on: cuda
 
 Training Viscous NACA 0012, Re=200
 Phase 1: Adam...
-Epoch     0 | Loss: 19.744442
-Epoch   500 | Loss: 0.056268
-Epoch  1000 | Loss: 0.035862
-Epoch  1500 | Loss: 0.022633
-Epoch  2000 | Loss: 0.014494
-Epoch  2500 | Loss: 0.010427
-Epoch  3000 | Loss: 0.008492
-Epoch  3500 | Loss: 0.007555
-Epoch  4000 | Loss: 0.007038
-RAR Added 1000 high-error points. New dataset size: 13000
-Epoch  4500 | Loss: 0.011705
-Epoch  5000 | Loss: 0.011281
-Epoch  5500 | Loss: 0.010811
-Epoch  6000 | Loss: 0.010226
-RAR Added 1000 high-error points. New dataset size: 14000
-Epoch  6500 | Loss: 0.012310
-Epoch  7000 | Loss: 0.011495
-Epoch  7500 | Loss: 0.010229
-Epoch  8000 | Loss: 0.008180
-RAR Added 1000 high-error points. New dataset size: 15000
-Epoch  8500 | Loss: 0.007018
-Epoch  9000 | Loss: 0.004259
-Epoch  9500 | Loss: 0.002626
-Epoch 10000 | Loss: 0.001762
-RAR Added 1000 high-error points. New dataset size: 16000
-Epoch 10500 | Loss: 0.001972
-Epoch 11000 | Loss: 0.001609
-Epoch 11500 | Loss: 0.001349
-Epoch 12000 | Loss: 0.001201
-RAR Added 1000 high-error points. New dataset size: 17000
-Epoch 12500 | Loss: 0.001876
-Epoch 13000 | Loss: 0.001560
-Epoch 13500 | Loss: 0.001386
-Epoch 14000 | Loss: 0.001251
-RAR Added 1000 high-error points. New dataset size: 18000
-Epoch 14500 | Loss: 0.001460
-Epoch 15000 | Loss: 0.001309
-Epoch 15500 | Loss: 0.001203
-Epoch 16000 | Loss: 0.001121
-RAR Added 1000 high-error points. New dataset size: 19000
-Epoch 16500 | Loss: 0.001174
-Epoch 17000 | Loss: 0.001097
-Epoch 17500 | Loss: 0.001038
-Epoch 18000 | Loss: 0.000985
-Epoch 18500 | Loss: 0.000941
-Epoch 19000 | Loss: 0.000903
-Epoch 19500 | Loss: 0.000870
-Epoch 20000 | Loss: 0.000841
+Epoch     0 | Loss: 36.475216
+Epoch   500 | Loss: 0.005872
+Epoch  1000 | Loss: 0.004360
+Epoch  1500 | Loss: 0.003754
+Epoch  2000 | Loss: 0.003397
+RAR Added 500 high-error points. New dataset size: 30500
+Epoch  2500 | Loss: 0.003512
+Epoch  3000 | Loss: 0.003244
+RAR Added 500 high-error points. New dataset size: 31000
+Epoch  3500 | Loss: 0.003360
+Epoch  4000 | Loss: 0.003055
+RAR Added 500 high-error points. New dataset size: 31500
+Epoch  4500 | Loss: 0.003063
+Epoch  5000 | Loss: 0.002818
+RAR Added 500 high-error points. New dataset size: 32000
+Epoch  5500 | Loss: 0.002783
+Epoch  6000 | Loss: 0.002556
+RAR Added 500 high-error points. New dataset size: 32500
+Epoch  6500 | Loss: 0.002539
+Epoch  7000 | Loss: 0.002391
+Epoch  7500 | Loss: 0.002205
+Epoch  8000 | Loss: 0.002086
+Epoch  8500 | Loss: 0.001990
+Epoch  9000 | Loss: 0.001914
+Epoch  9500 | Loss: 0.001852
+Epoch 10000 | Loss: 0.001800
 
 Phase 2: L-BFGS...
-Training Complete! Final Loss: 0.000841
+Training Complete! Final Loss: 0.001800
 
 Training Viscous NACA 2412, Re=200
 Phase 1: Adam...
-Epoch     0 | Loss: 13.153244
-Epoch   500 | Loss: 0.044707
-Epoch  1000 | Loss: 0.023868
-Epoch  1500 | Loss: 0.013205
-Epoch  2000 | Loss: 0.009923
-Epoch  2500 | Loss: 0.008340
-Epoch  3000 | Loss: 0.007482
-Epoch  3500 | Loss: 0.006970
-Epoch  4000 | Loss: 0.006531
-RAR Added 1000 high-error points. New dataset size: 13000
-Epoch  4500 | Loss: 0.011076
-Epoch  5000 | Loss: 0.010352
-Epoch  5500 | Loss: 0.009653
-Epoch  6000 | Loss: 0.008716
-RAR Added 1000 high-error points. New dataset size: 14000
-Epoch  6500 | Loss: 0.009251
-Epoch  7000 | Loss: 0.005749
-Epoch  7500 | Loss: 0.003431
-Epoch  8000 | Loss: 0.002117
-RAR Added 1000 high-error points. New dataset size: 15000
-Epoch  8500 | Loss: 0.001880
-Epoch  9000 | Loss: 0.001435
-Epoch  9500 | Loss: 0.001182
-Epoch 10000 | Loss: 0.001042
-RAR Added 1000 high-error points. New dataset size: 16000
-Epoch 10500 | Loss: 0.001411
-Epoch 11000 | Loss: 0.001258
-Epoch 11500 | Loss: 0.001152
-Epoch 12000 | Loss: 0.001053
-RAR Added 1000 high-error points. New dataset size: 17000
-Epoch 12500 | Loss: 0.003475
-Epoch 13000 | Loss: 0.002477
-Epoch 13500 | Loss: 0.001956
-Epoch 14000 | Loss: 0.001658
-RAR Added 1000 high-error points. New dataset size: 18000
-Epoch 14500 | Loss: 0.001648
-Epoch 15000 | Loss: 0.001485
-Epoch 15500 | Loss: 0.001368
-Epoch 16000 | Loss: 0.001278
-RAR Added 1000 high-error points. New dataset size: 19000
-Epoch 16500 | Loss: 0.001482
-Epoch 17000 | Loss: 0.001355
-Epoch 17500 | Loss: 0.001267
-Epoch 18000 | Loss: 0.001199
-Epoch 18500 | Loss: 0.001144
-Epoch 19000 | Loss: 0.001096
-Epoch 19500 | Loss: 0.001056
-Epoch 20000 | Loss: 0.001020
+Epoch     0 | Loss: 31.509626
+Epoch   500 | Loss: 0.006529
+Epoch  1000 | Loss: 0.004771
+Epoch  1500 | Loss: 0.004088
+Epoch  2000 | Loss: 0.003715
+RAR Added 500 high-error points. New dataset size: 30500
+Epoch  2500 | Loss: 0.003938
+Epoch  3000 | Loss: 0.003664
+RAR Added 500 high-error points. New dataset size: 31000
+Epoch  3500 | Loss: 0.003772
+Epoch  4000 | Loss: 0.003507
+RAR Added 500 high-error points. New dataset size: 31500
+Epoch  4500 | Loss: 0.003521
+Epoch  5000 | Loss: 0.003257
+RAR Added 500 high-error points. New dataset size: 32000
+Epoch  5500 | Loss: 0.003221
+Epoch  6000 | Loss: 0.002968
+RAR Added 500 high-error points. New dataset size: 32500
+Epoch  6500 | Loss: 0.002935
+Epoch  7000 | Loss: 0.002714
+Epoch  7500 | Loss: 0.002528
+Epoch  8000 | Loss: 0.002364
+Epoch  8500 | Loss: 0.002229
+Epoch  9000 | Loss: 0.002117
+Epoch  9500 | Loss: 0.002024
+Epoch 10000 | Loss: 0.001945
 
 Phase 2: L-BFGS...
-Training Complete! Final Loss: 0.001020
+Training Complete! Final Loss: 0.001441

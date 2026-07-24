@@ -44,18 +44,34 @@ def generate_naca_polygon(num_points=600, m=0.0, p=0.0, t=0.12, c=1.0):
     to_tensor = lambda arr: torch.tensor(arr[:-1], dtype=torch.float32).view(-1, 1).to(device)
     return to_tensor(xb), to_tensor(yb), airfoil_poly
 
-def generate_collocation_points(n_points, airfoil_poly, x_min=-1.5, x_max=3.0, y_min=-1.5, y_max=1.5):
-    n_draw = int(n_points * 1.5)
-    x = np.random.uniform(x_min, x_max, n_draw)
-    y = np.random.uniform(y_min, y_max, n_draw)
-    pts = shapely.points(x, y)
-    mask = ~shapely.contains(airfoil_poly, pts)
-    x_val, y_val = x[mask][:n_points], y[mask][:n_points]
+
+def generate_collocation_points(airfoil_poly):
+    def get_points_in_box(n, x_min, x_max, y_min, y_max):
+        x = np.random.uniform(x_min, x_max, int(n * 1.5))
+        y = np.random.uniform(y_min, y_max, int(n * 1.5))
+        pts = shapely.points(x, y)
+        mask = ~shapely.contains(airfoil_poly, pts)
+        return x[mask][:n], y[mask][:n]
+
+    # Background 10,000 points over the domain
+    x_bg, y_bg = get_points_in_box(10000, -3.0, 5.0, -3.0, 3.0)
+
+    # Wake Zone 10,000 points trailing the airfoil
+    x_wake, y_wake = get_points_in_box(10000, 1.0, 5.0, -0.3, 0.3)
+
+    # Near-surface points
+    x_wall, y_wall = get_points_in_box(10000, -0.5, 1.5, -0.3, 0.3)
+
+    # Labels for visualisation (0=bg, 1=wake)
+    labels = np.concatenate([np.zeros(10000), np.ones(10000), np.full(10000, 2)])
+
+    x_val = np.concatenate([x_bg, x_wake, x_wall])
+    y_val = np.concatenate([y_bg, y_wake, y_wall])
 
     to_tensor = lambda arr: torch.tensor(arr, dtype=torch.float32).view(-1, 1).to(device)
-    return to_tensor(x_val), to_tensor(y_val)
+    return to_tensor(x_val), to_tensor(y_val), labels
 
-def generate_outer_boundaries(n_points=1000, x_min=-1.5, x_max=3.0, y_min=-1.5, y_max=1.5):
+def generate_outer_boundaries(n_points=1000, x_min=-3.0, x_max=5.0, y_min=-3.0, y_max=3.0):
     to_tensor = lambda arr: torch.tensor(arr, dtype=torch.float32).view(-1, 1).to(device)
     n = n_points // 4
 
@@ -74,7 +90,7 @@ def generate_outer_boundaries(n_points=1000, x_min=-1.5, x_max=3.0, y_min=-1.5, 
             to_tensor(x_floor), to_tensor(y_floor), to_tensor(x_out), to_tensor(y_out))
 
 class ViscousPINN(nn.Module):
-    def __init__(self, Re, input_dim=2, hidden_dim=64, output_dim=3, num_layers=5):
+    def __init__(self, Re, input_dim=2, hidden_dim=128, output_dim=3, num_layers=6):
         super().__init__()
         self.register_buffer('Re', torch.tensor(Re, dtype=torch.float32))
         self.phi = nn.Tanh()
@@ -134,32 +150,47 @@ def compute_pde_residuals(model, x, y):
 def compute_loss(model, x_coloc, y_coloc, x_in, y_in, x_ceil, y_ceil, x_floor, y_floor, x_out, y_out, x_bnd, y_bnd):
     loss_pde = torch.mean(compute_pde_residuals(model, x_coloc, y_coloc))
 
-    # Boundary Conditions
+    # Airfoil (No-Slip)
     u_b, v_b, _ = model(x_bnd, y_bnd)
     loss_wall = torch.mean(u_b ** 2 + v_b ** 2)
 
+    # Inlet
     u_in, v_in, _ = model(x_in, y_in)
     loss_inlet = torch.mean((u_in - 1.0) ** 2 + v_in ** 2)
 
-    _, v_c, _ = model(x_ceil, y_ceil)
-    _, v_f, _ = model(x_floor, y_floor)
-    loss_slip = torch.mean(v_c ** 2 + v_f ** 2)
+    # Ceiling & Floor (Freestream)
+    u_c, v_c, _ = model(x_ceil, y_ceil)
+    u_f, v_f, _ = model(x_floor, y_floor)
+    loss_slip = torch.mean((u_c - 1.0) ** 2 + v_c ** 2 + (u_f - 1.0) ** 2 + v_f ** 2)
 
-    _, _, p_o = model(x_out, y_out)
-    loss_out = torch.mean(p_o ** 2)
+    # Outlet (Neumann Velocity, Dirichlet Pressure)
+    x_out = x_out.clone().requires_grad_(True)
+    y_out = y_out.clone().requires_grad_(True)
+    u_o, v_o, p_o = model(x_out, y_out)
+
+    u_o_x = torch.autograd.grad(u_o, x_out, torch.ones_like(u_o), create_graph=True)[0]
+    v_o_x = torch.autograd.grad(v_o, x_out, torch.ones_like(v_o), create_graph=True)[0]
+    loss_out = torch.mean(p_o ** 2 + u_o_x ** 2 + v_o_x ** 2)
 
     loss_bc = loss_wall + loss_inlet + loss_slip + loss_out
 
     return loss_pde + (10.0 * loss_bc)
 
-def sample_points(model, x_coloc, y_coloc, airfoil_poly, n_add=500, n_candidate_pool=10000):
+def sample_points(model, x_coloc, y_coloc, labels, airfoil_poly, n_add=500, n_candidate_pool=10000):
     """
     Probabilistic point sampling based on residual
     """
     model.eval()
 
-    # Generate a large random candidate pool
-    x_cand, y_cand = generate_collocation_points(n_candidate_pool, airfoil_poly)
+    # Generate a purely uniform candidate pool over the entire wind tunnel
+    n_draw = int(n_candidate_pool * 1.5)
+    x = np.random.uniform(-3.0, 5.0, n_draw)
+    y = np.random.uniform(-3.0, 3.0, n_draw)
+    pts = shapely.points(x, y)
+    mask = ~shapely.contains(airfoil_poly, pts)
+
+    x_cand = torch.tensor(x[mask][:n_candidate_pool], dtype=torch.float32).view(-1, 1).to(device)
+    y_cand = torch.tensor(y[mask][:n_candidate_pool], dtype=torch.float32).view(-1, 1).to(device)
 
     # Evaluate residuals on the candidate pool
     res = compute_pde_residuals(model, x_cand, y_cand).detach().squeeze()
@@ -167,14 +198,13 @@ def sample_points(model, x_coloc, y_coloc, airfoil_poly, n_add=500, n_candidate_
     probs = res / (res.sum() + 1e-9)
     add_idx = torch.multinomial(probs, n_add, replacement=False)
 
-    # Append to existing collocation tensors
     x_new = torch.cat([x_coloc, x_cand[add_idx]], dim=0)
     y_new = torch.cat([y_coloc, y_cand[add_idx]], dim=0)
 
+    labels_new = np.concatenate([labels, np.full(n_add, 3)])
+
     model.train()
-    return x_new, y_new
-
-
+    return x_new, y_new, labels_new
 
 def train(m=0.0, p=0.0, t=0.12, Re=200.0):
     c = 1.0
@@ -184,17 +214,17 @@ def train(m=0.0, p=0.0, t=0.12, Re=200.0):
     # Generate static points
     x_bnd, y_bnd, airfoil_poly = generate_naca_polygon(1000, m, p, t, c)
     x_in, y_in, x_ceil, y_ceil, x_floor, y_floor, x_out, y_out = generate_outer_boundaries(4000)
-    x_coloc, y_coloc = generate_collocation_points(12000, airfoil_poly)
+    x_coloc, y_coloc, labels = generate_collocation_points(airfoil_poly)
 
     model = ViscousPINN(Re=Re).to(device)
     optimiser = torch.optim.Adam(model.parameters(), lr=1e-3)
-    scheduler = torch.optim.lr_scheduler.ExponentialLR(optimiser, gamma=0.9998)
-    epochs = 20000
+    scheduler = torch.optim.lr_scheduler.ExponentialLR(optimiser, gamma=0.9996)
+    epochs = 10000
 
-    rad_start_epoch = 4000
-    rad_interval = 2000
-    n_add_per_rad = 1000
-    rad_stop_epoch = 16000
+    rad_start_epoch = 2000
+    rad_interval = 1000
+    n_add_per_rad = 500
+    rad_stop_epoch = 6000
 
     print("Phase 1: Adam...")
     for epoch in range(epochs + 1):
@@ -209,15 +239,15 @@ def train(m=0.0, p=0.0, t=0.12, Re=200.0):
             print(f"Epoch {epoch:5d} | Loss: {loss.item():.6f}")
 
         if rad_start_epoch <= epoch <= rad_stop_epoch and epoch % rad_interval == 0:
-            x_coloc, y_coloc = sample_points(
-                model, x_coloc, y_coloc, airfoil_poly,
+            x_coloc, y_coloc, labels = sample_points(
+                model, x_coloc, y_coloc, labels, airfoil_poly,
                 n_add=n_add_per_rad,
-                n_candidate_pool=25000
+                n_candidate_pool=20000
             )
             print(f"RAR Added {n_add_per_rad} high-error points. New dataset size: {x_coloc.shape[0]}")
 
     print("\nPhase 2: L-BFGS...")
-    lbfgs_optim = torch.optim.LBFGS(model.parameters(), lr=0.5, max_iter=5000, line_search_fn="strong_wolfe")
+    lbfgs_optim = torch.optim.LBFGS(model.parameters(), lr=0.5, max_iter=1000, line_search_fn="strong_wolfe")
 
     def closure():
         lbfgs_optim.zero_grad()
@@ -237,7 +267,8 @@ def train(m=0.0, p=0.0, t=0.12, Re=200.0):
 
     np.savez(f'data/coloc_points_{tag}_Re{int(Re)}.npz',
              x=x_coloc.detach().cpu().numpy().flatten(),
-             y=y_coloc.detach().cpu().numpy().flatten())
+             y=y_coloc.detach().cpu().numpy().flatten(),
+             labels=labels)
 
 if __name__ == "__main__":
     train(m=0.0, p=0.0, t=0.12, Re=200.0)

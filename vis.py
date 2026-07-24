@@ -10,7 +10,7 @@ from naca_pinn import ViscousPINN, generate_naca_polygon, device
 
 
 def compare_foam_and_pinn(vtk_path, model_path, Re=200.0, m=0.0, p=0.0, t=0.12, resolution=200,
-                           x_range=(-1.5, 3.0), y_range=(-1.5, 1.5)):
+                           x_range=(-3.0, 5.0), y_range=(-3.0, 3.0)):
     print("Loading OpenFOAM VTK data...")
     mesh = pv.read(vtk_path)
     centers = mesh.cell_centers().points
