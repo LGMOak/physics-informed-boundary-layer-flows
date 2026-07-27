@@ -10,7 +10,7 @@ from naca_pinn import ViscousPINN, generate_naca_polygon, device
 
 
 def compare_foam_and_pinn(vtk_path, model_path, Re=200.0, m=0.0, p=0.0, t=0.12, resolution=200,
-                           x_range=(-3.0, 5.0), y_range=(-3.0, 3.0)):
+                           x_range=(-1.5, 5.0), y_range=(-1.5, 1.5)):
     print("Loading OpenFOAM VTK data...")
     mesh = pv.read(vtk_path)
     centers = mesh.cell_centers().points
@@ -111,7 +111,7 @@ def compare_foam_and_pinn(vtk_path, model_path, Re=200.0, m=0.0, p=0.0, t=0.12, 
 if __name__ == "__main__":
     VTK_FILE = "data/openfoam_naca_case_1235.vtk"
     TAG = "0012"
-    RE = 200.0
+    RE = 20.0
     PINN_MODEL = f"data/viscous_pinn_{TAG}_Re{int(RE)}.pth"
 
     compare_foam_and_pinn(
@@ -126,7 +126,7 @@ if __name__ == "__main__":
 
     VTK_FILE = "data/openFOAM_1218.vtk"
     TAG = "2412"
-    RE = 200.0
+    RE = 20.0
     PINN_MODEL = f"data/viscous_pinn_{TAG}_Re{int(RE)}.pth"
 
     compare_foam_and_pinn(

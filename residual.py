@@ -105,9 +105,9 @@ def plot_pde_residuals(model_path, Re=200.0, m=0.0, p=0.0, t=0.12, resolution=30
 if __name__ == "__main__":
     # Test for NACA 0012
     TAG_0012 = "0012"
-    RE = 200.0
+    RE = 20.0
     plot_pde_residuals(f"data/viscous_pinn_{TAG_0012}_Re{int(RE)}.pth", Re=RE, m=0.0, p=0.0, t=0.12)
 
     # Test for NACA 2412 (Uncomment if you want to run both sequentially)
-    # TAG_2412 = "2412"
-    # plot_pde_residuals(f"data/viscous_pinn_{TAG_2412}_Re{int(RE)}.pth", Re=RE, m=0.02, p=0.4, t=0.12)
+    TAG_2412 = "2412"
+    plot_pde_residuals(f"data/viscous_pinn_{TAG_2412}_Re{int(RE)}.pth", Re=RE, m=0.02, p=0.4, t=0.12)
