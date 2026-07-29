@@ -74,7 +74,7 @@ def generate_outer_boundaries(n_points=1000, x_min=-1.5, x_max=5.0, y_min=-1.5, 
             to_tensor(x_floor), to_tensor(y_floor), to_tensor(x_out), to_tensor(y_out))
 
 class ViscousPINN(nn.Module):
-    def __init__(self, Re, input_dim=2, hidden_dim=64, output_dim=3, num_layers=5):
+    def __init__(self, Re, input_dim=2, hidden_dim=128, output_dim=3, num_layers=6):
         super().__init__()
         self.register_buffer('Re', torch.tensor(Re, dtype=torch.float32))
         self.phi = nn.Tanh()
@@ -128,11 +128,16 @@ def compute_pde_residuals(model, x, y):
     mom_x = u * u_x + v * u_y + p_x - inv_Re * (u_xx + u_yy)
     mom_y = u * v_x + v * v_y + p_y - inv_Re * (v_xx + v_yy)
 
-    return continuity ** 2 + mom_x ** 2 + mom_y ** 2
+    return continuity, mom_x, mom_y
 
 
-def compute_loss(model, x_coloc, y_coloc, x_in, y_in, x_ceil, y_ceil, x_floor, y_floor, x_out, y_out, x_bnd, y_bnd):
-    loss_pde = torch.mean(compute_pde_residuals(model, x_coloc, y_coloc))
+def compute_loss(model, x_coloc, y_coloc, x_in, y_in, x_ceil, y_ceil, x_floor, y_floor, x_out, y_out, x_bnd, y_bnd,
+                 return_terms=False):
+    res_cont, res_mom_x, res_mom_y = compute_pde_residuals(model, x_coloc, y_coloc)
+    loss_cont = torch.mean(res_cont ** 2)
+    loss_mom_x = torch.mean(res_mom_x ** 2)
+    loss_mom_y = torch.mean(res_mom_y ** 2)
+    loss_pde = loss_cont + loss_mom_x + loss_mom_y
 
     # Airfoil (No-Slip)
     u_b, v_b, _ = model(x_bnd, y_bnd)
@@ -142,7 +147,7 @@ def compute_loss(model, x_coloc, y_coloc, x_in, y_in, x_ceil, y_ceil, x_floor, y
     u_in, v_in, _ = model(x_in, y_in)
     loss_inlet = torch.mean((u_in - 1.0) ** 2 + v_in ** 2)
 
-    # Ceiling & Floor (Freestream)
+    # Ceiling & Floor (Dirichlet Freestream)
     u_c, v_c, _ = model(x_ceil, y_ceil)
     u_f, v_f, _ = model(x_floor, y_floor)
     loss_slip = torch.mean((u_c - 1.0) ** 2 + v_c ** 2 + (u_f - 1.0) ** 2 + v_f ** 2)
@@ -157,8 +162,14 @@ def compute_loss(model, x_coloc, y_coloc, x_in, y_in, x_ceil, y_ceil, x_floor, y
     loss_out = torch.mean(p_o ** 2 + u_o_x ** 2 + v_o_x ** 2)
 
     loss_bc = loss_wall + loss_inlet + loss_slip + loss_out
+    total_loss = loss_pde + (10.0 * loss_bc)
 
-    return loss_pde + (10.0 * loss_bc)
+    if return_terms:
+        terms = {"Cont": loss_cont.item(), "MomX": loss_mom_x.item(), "MomY": loss_mom_y.item(),
+                 "Wall": loss_wall.item(), "Inlet": loss_inlet.item(), "Outlet": loss_out.item()}
+        return total_loss, terms
+
+    return total_loss
 
 def sample_points(model, x_coloc, y_coloc, airfoil_poly, n_add=500, n_candidate_pool=10000):
     """
@@ -170,7 +181,8 @@ def sample_points(model, x_coloc, y_coloc, airfoil_poly, n_add=500, n_candidate_
     x_cand, y_cand = generate_collocation_points(n_candidate_pool, airfoil_poly)
 
     # Evaluate residuals on the candidate pool
-    res = compute_pde_residuals(model, x_cand, y_cand).detach().squeeze()
+    res_cont, res_mom_x, res_mom_y = compute_pde_residuals(model, x_cand, y_cand)
+    res = (res_cont ** 2 + res_mom_x ** 2 + res_mom_y ** 2).detach().squeeze()
 
     probs = res / (res.sum() + 1e-9)
     add_idx = torch.multinomial(probs, n_add, replacement=False)
@@ -194,27 +206,33 @@ def train(m=0.0, p=0.0, t=0.12, Re=200.0):
     x_in, y_in, x_ceil, y_ceil, x_floor, y_floor, x_out, y_out = generate_outer_boundaries(4000)
     x_coloc, y_coloc = generate_collocation_points(25000, airfoil_poly)
 
-    model = ViscousPINN(Re=Re).to(device)
+    model = ViscousPINN(Re=Re, hidden_dim=128, num_layers=6).to(device)
     optimiser = torch.optim.Adam(model.parameters(), lr=1e-3)
-    scheduler = torch.optim.lr_scheduler.ExponentialLR(optimiser, gamma=0.9997)
-    epochs = 12000
 
-    rad_start_epoch = 2000
+    scheduler = torch.optim.lr_scheduler.ReduceLROnPlateau(
+        optimiser, mode='min', factor=0.5, patience=1500, threshold=1e-4, min_lr=1e-7
+    )
+    epochs = 20000
+
+    rad_start_epoch = 10000
     rad_interval = 1000
-    n_add_per_rad = 50
-    rad_stop_epoch = 8000
+    n_add_per_rad = 500
+    rad_stop_epoch = 16000
 
     print("Phase 1: Adam...")
     for epoch in range(epochs + 1):
         optimiser.zero_grad()
-        loss = compute_loss(model, x_coloc, y_coloc, x_in, y_in, x_ceil, y_ceil, x_floor, y_floor, x_out, y_out, x_bnd,
-                            y_bnd)
+        loss, terms = compute_loss(model, x_coloc, y_coloc, x_in, y_in, x_ceil, y_ceil, x_floor, y_floor, x_out,
+                                    y_out, x_bnd, y_bnd, return_terms=True)
         loss.backward()
         optimiser.step()
-        scheduler.step()
+        scheduler.step(loss.item())
 
         if epoch % 500 == 0:
-            print(f"Epoch {epoch:5d} | Loss: {loss.item():.6f}")
+            current_lr = optimiser.param_groups[0]['lr']
+            print(f"Epoch {epoch:5d} | Loss: {loss.item():.6f} | LR: {current_lr:.2e} | "
+                  f"Cont: {terms['Cont']:.5f} | MomX: {terms['MomX']:.5f} | MomY: {terms['MomY']:.5f} | "
+                  f"Wall: {terms['Wall']:.5f} | Inlet: {terms['Inlet']:.5f} | Outlet: {terms['Outlet']:.5f}")
 
         if rad_start_epoch <= epoch <= rad_stop_epoch and epoch % rad_interval == 0:
             x_coloc, y_coloc = sample_points(
@@ -222,10 +240,10 @@ def train(m=0.0, p=0.0, t=0.12, Re=200.0):
                 n_add=n_add_per_rad,
                 n_candidate_pool=25000
             )
-            print(f"RAR Added {n_add_per_rad} high-error points. New dataset size: {x_coloc.shape[0]}")
+            print(f"RAD Added {n_add_per_rad} high-error points. New dataset size: {x_coloc.shape[0]}")
 
     print("\nPhase 2: L-BFGS...")
-    lbfgs_optim = torch.optim.LBFGS(model.parameters(), lr=0.5, max_iter=100, line_search_fn="strong_wolfe")
+    lbfgs_optim = torch.optim.LBFGS(model.parameters(), lr=0.5, max_iter=1000, line_search_fn="strong_wolfe")
 
     def closure():
         lbfgs_optim.zero_grad()
@@ -239,9 +257,11 @@ def train(m=0.0, p=0.0, t=0.12, Re=200.0):
     lbfgs_optim.step(closure)
     print(f"LBFGS closure evaluations: {closure.n_calls}")
 
-    final_loss = compute_loss(model, x_coloc, y_coloc, x_in, y_in, x_ceil, y_ceil, x_floor, y_floor, x_out, y_out,
-                              x_bnd, y_bnd)
-    print(f"Training Complete! Final Loss: {final_loss.item():.6f}")
+    final_loss, final_terms = compute_loss(model, x_coloc, y_coloc, x_in, y_in, x_ceil, y_ceil, x_floor, y_floor,
+                                            x_out, y_out, x_bnd, y_bnd, return_terms=True)
+    print(f"Training Complete! Final Loss: {final_loss.item():.6f} | Cont: {final_terms['Cont']:.5f} | "
+          f"MomX: {final_terms['MomX']:.5f} | MomY: {final_terms['MomY']:.5f} | Wall: {final_terms['Wall']:.5f} | "
+          f"Inlet: {final_terms['Inlet']:.5f} | Outlet: {final_terms['Outlet']:.5f}")
 
     os.makedirs('data', exist_ok=True)
     torch.save(model.state_dict(), f'data/viscous_pinn_{tag}_Re{int(Re)}.pth')
@@ -253,4 +273,4 @@ def train(m=0.0, p=0.0, t=0.12, Re=200.0):
 if __name__ == "__main__":
     train(m=0.0, p=0.0, t=0.12, Re=200.0)
 
-    # train(m=0.02, p=0.4, t=0.12, Re=200.0)
+    train(m=0.02, p=0.4, t=0.12, Re=200.0)

@@ -21,8 +21,8 @@ def plot_pde_residuals(model_path, Re=200.0, m=0.0, p=0.0, t=0.12, resolution=30
 
     # Create dense grid over the Wind Tunnel domain
     print("Generating evaluation grid...")
-    x_grid = np.linspace(-5.0, 5.0, resolution)
-    y_grid = np.linspace(-3.0, 3.0, int(resolution * (3.0 / 6.5)))  # Scaled to maintain aspect ratio
+    x_grid = np.linspace(-1.5, 5.0, resolution)
+    y_grid = np.linspace(-1.5, 1.5, int(resolution * (3.0 / 6.5)))  # Scaled to maintain aspect ratio
     X, Y = np.meshgrid(x_grid, y_grid)
 
     x_flat = torch.tensor(X.flatten(), dtype=torch.float32).view(-1, 1).to(device).requires_grad_(True)
@@ -105,7 +105,7 @@ def plot_pde_residuals(model_path, Re=200.0, m=0.0, p=0.0, t=0.12, resolution=30
 if __name__ == "__main__":
     # Test for NACA 0012
     TAG_0012 = "0012"
-    RE = 20.0
+    RE = 200.0
     plot_pde_residuals(f"data/viscous_pinn_{TAG_0012}_Re{int(RE)}.pth", Re=RE, m=0.0, p=0.0, t=0.12)
 
     # Test for NACA 2412 (Uncomment if you want to run both sequentially)
