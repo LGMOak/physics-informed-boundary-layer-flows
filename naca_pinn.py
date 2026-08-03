@@ -196,27 +196,32 @@ def sample_points(model, x_coloc, y_coloc, airfoil_poly, n_add=500, n_candidate_
 
 
 
-def train(m=0.0, p=0.0, t=0.12, Re=200.0):
+def train(m=0.0, p=0.0, t=0.12, Re=200.0, init_state=None, epochs=20000, n_coloc=30000, save=True):
     c = 1.0
     tag = f"{int(m * 100)}{int(p * 10)}{int(t * 100):02d}"
-    print(f"\nTraining Viscous NACA {tag}, Re={Re:.0f}")
+    print(f"\nTraining Viscous NACA {tag}, Re={Re:.0f}, n_coloc={n_coloc}")
 
     # Generate static points
     x_bnd, y_bnd, airfoil_poly = generate_naca_polygon(1000, m, p, t, c)
     x_in, y_in, x_ceil, y_ceil, x_floor, y_floor, x_out, y_out = generate_outer_boundaries(4000)
-    x_coloc, y_coloc = generate_collocation_points(25000, airfoil_poly)
+    x_coloc, y_coloc = generate_collocation_points(n_coloc, airfoil_poly)
 
     model = ViscousPINN(Re=Re, hidden_dim=128, num_layers=6).to(device)
+
+    if init_state is not None:
+        model.load_state_dict(init_state)
+        # Re buffer must reflect this stage Re
+        model.Re = torch.tensor(Re, dtype=torch.float32, device=device)
+
     optimiser = torch.optim.Adam(model.parameters(), lr=1e-3)
 
     scheduler = torch.optim.lr_scheduler.ReduceLROnPlateau(
         optimiser, mode='min', factor=0.5, patience=1500, threshold=1e-4, min_lr=1e-7
     )
-    epochs = 20000
 
     rad_start_epoch = 10000
     rad_interval = 1000
-    n_add_per_rad = 500
+    n_add_per_rad = 1000
     rad_stop_epoch = 16000
 
     print("Phase 1: Adam...")
@@ -264,13 +269,48 @@ def train(m=0.0, p=0.0, t=0.12, Re=200.0):
           f"Inlet: {final_terms['Inlet']:.5f} | Outlet: {final_terms['Outlet']:.5f}")
 
     os.makedirs('data', exist_ok=True)
-    torch.save(model.state_dict(), f'data/viscous_pinn_{tag}_Re{int(Re)}.pth')
 
     np.savez(f'data/coloc_points_{tag}_Re{int(Re)}.npz',
              x=x_coloc.detach().cpu().numpy().flatten(),
              y=y_coloc.detach().cpu().numpy().flatten())
 
-if __name__ == "__main__":
-    train(m=0.0, p=0.0, t=0.12, Re=200.0)
+    return model, final_terms
 
-    train(m=0.02, p=0.4, t=0.12, Re=200.0)
+def train_Re_curriculum(m=0.0, p=0.0, t=0.12, re_schedule=(200, 1000, 5000, 20000, 45000), epochs_stages=20000,
+                        n_coloc_ref=30000, Re_ref=5000):
+    """
+    Gradually step up Re and use warm starts.
+    As BL thins, increase resolution using more points.
+    Scales as n_coloc_ref * sqrt(Re/Re_ref)
+    """
+    tag = f"{int(m * 100)}{int(p * 10)}{int(t * 100):02d}"
+    state = None
+    stage_summary = []
+
+    for stage_idx, Re in enumerate(re_schedule):
+        n_coloc = max(n_coloc_ref, int(n_coloc_ref * np.sqrt(Re / Re_ref)))
+        print(f"\nCurriculum stage {stage_idx + 1}/{len(re_schedule)}: Re = {Re}, n_coloc = {n_coloc}")
+        model, final_terms = train(m=m, p=p, t=t, Re=Re, init_state=state,
+                                   epochs=epochs_stages, n_coloc=n_coloc,
+                                   save=True)
+        state = {k: v.clone() for k, v in model.state_dict().items()}
+        stage_summary.append({"Re": Re, "n_coloc": n_coloc, **final_terms})
+
+        os.makedirs('data', exist_ok=True)
+        torch.save(state, f'data/curriculum_pinn_{tag}_Re{int(Re)}.pth')
+
+    print(f"\nCurriculum complete. Per-stage final loss terms:")
+    for s in stage_summary:
+        print(f"Re={s['Re']:>7.0f} | n_coloc={s['n_coloc']:>7d} | Cont: {s['Cont']:.5f} | MomX: {s['MomX']:.5f} | "
+              f"MomY: {s['MomY']:.5f} | Wall: {s['Wall']:.5f} | Inlet: {s['Inlet']:.5f} | Outlet: {s['Outlet']:.5f}")
+
+    np.savez(f'data/curriculum_summary_{tag}.npz', stages=stage_summary)
+    return state, stage_summary
+
+
+if __name__ == "__main__":
+    train_Re_curriculum(m=0.0, p=0.0, t=0.12,
+                     re_schedule=(200, 1000, 5000, 20000, 45000),
+                     epochs_stages=20000)
+
+    # train(m=0.02, p=0.4, t=0.12, Re=200.0)
