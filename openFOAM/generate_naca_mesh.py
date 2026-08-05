@@ -6,7 +6,7 @@ Output: naca_mesh.msh (v2.2 ASCII, readable by gmshToFoam)
 import gmsh
 import numpy as np
 
-# ---------- Airfoil geometry (same formula as naca_pinn.py, m=0, p=0, t=0.12) ----------
+# ---------- Airfoil geometry (same formula as naca_operator.py, m=0, p=0, t=0.12) ----------
 def naca_coords(m=0.02, p=0.4, t=0.12, n=160, c=1.0):
     """
     m: max camber (e.g. NACA 2412 -> m=0.02)

@@ -1,20 +1,20 @@
 import numpy as np
 import matplotlib.pyplot as plt
 import os
-from naca_pinn import generate_naca_polygon, generate_outer_boundaries
+from naca_operator import generate_naca_polygon, generate_outer_boundaries
 
 
 def _tag(m, p, t):
     return f"{int(m * 100)}{int(p * 10)}{int(t * 100):02d}"
 
 
-def plot_domain(m=0.0, p=0.0, t=0.12, Re=200.0, coloc_path=None, show_outer=True):
+def plot_domain(m=0.0, p=0.0, t=0.12, Re_min=200.0, Re_max=2000, coloc_path=None, show_outer=True):
     """
     Plots the interior collocation points for the simplified viscous NACA PINN.
     """
     tag = _tag(m, p, t)
     if coloc_path is None:
-        coloc_path = f'data/coloc_points_{tag}_Re{int(Re)}.npz'
+        coloc_path = f'data/coloc_points_{tag}_Re{int(Re_min)}_{int(Re_max)}.npz'
 
     if not os.path.isfile(coloc_path):
         print(f"No saved points found at {coloc_path}. Run training first!")
@@ -32,7 +32,7 @@ def plot_domain(m=0.0, p=0.0, t=0.12, Re=200.0, coloc_path=None, show_outer=True
     y_bnd_np = np.append(y_bnd_np, y_bnd_np[0])
 
     fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(16, 7))
-    fig.suptitle(f'PINN Collocation Point Distribution | NACA {tag} (Re={int(Re)})',
+    fig.suptitle(f'PINN Collocation Point Distribution | NACA {tag} (Re Range={int(Re_min)}-{int(Re_max)})',
                  fontsize=14, fontweight='bold')
 
     for ax, xlim, ylim, title in [
@@ -66,7 +66,7 @@ def plot_domain(m=0.0, p=0.0, t=0.12, Re=200.0, coloc_path=None, show_outer=True
     ax1.legend(seen.values(), seen.keys(), loc='upper right', fontsize=8, ncol=2)
 
     os.makedirs('figures', exist_ok=True)
-    out_path = f'figures/collocation_distribution_{tag}_Re{int(Re)}.png'
+    out_path = f'figures/collocation_distribution_{tag}_Re{int(Re_min)}_{int(Re_max)}.png'
     plt.tight_layout()
     plt.savefig(out_path, dpi=150, bbox_inches='tight')
     print(f"Saved {out_path}")
@@ -74,5 +74,5 @@ def plot_domain(m=0.0, p=0.0, t=0.12, Re=200.0, coloc_path=None, show_outer=True
 
 
 if __name__ == "__main__":
-    plot_domain(m=0.0, p=0.0, t=0.12, Re=200.0)
-    plot_domain(m=0.02, p=0.4, t=0.12, Re=200.0)
+    plot_domain(m=0.0, p=0.0, t=0.12, Re_min=200.0, Re_max=2000)
+    # plot_domain(m=0.02, p=0.4, t=0.12, Re=200.0)
