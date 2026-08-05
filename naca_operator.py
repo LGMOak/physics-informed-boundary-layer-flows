@@ -73,6 +73,13 @@ def generate_outer_boundaries(n_points=1000, x_min=-1.5, x_max=5.0, y_min=-1.5, 
     return (to_tensor(x_in), to_tensor(y_in), to_tensor(x_ceil), to_tensor(y_ceil),
             to_tensor(x_floor), to_tensor(y_floor), to_tensor(x_out), to_tensor(y_out))
 
+def sample_re_log_uniform(n, Re_min, Re_max):
+    log_min = np.log(Re_min)
+    log_max = np.log(Re_max)
+
+    log_re = torch.empty(n, 1).uniform_(log_min, log_max).to(device)
+    return torch.exp(log_re)
+
 class ViscousOperator(nn.Module):
     def __init__(self, Re_min=200, Re_max=2000, trunk_dim=128, branch_dim=32, p_dim=50, trunk_layers=6):
         super().__init__()
@@ -182,7 +189,7 @@ def compute_loss(model, Re_coloc, x_coloc, y_coloc,
 
         weights = weights / torch.mean(weights)
 
-        weights = torch.clamp(weights, min=0.2, max=10.0)
+        weights = torch.clamp(weights, min=0.2, max=20.0)
 
         w_max = torch.max(weights).item()
         w_min = torch.min(weights).item()
@@ -236,18 +243,18 @@ def train(m=0.0, p=0.0, t=0.12, Re_min=200, Re_max=2000):
     model = ViscousOperator(Re_min=Re_min, Re_max=Re_max).to(device)
     optimiser = torch.optim.Adam(model.parameters(), lr=1e-3)
 
-    scheduler = torch.optim.lr_scheduler.ExponentialLR(optimiser, gamma=0.9999)
+    scheduler = torch.optim.lr_scheduler.CosineAnnealingWarmRestarts(optimiser, T_0=4000, T_mult=2, eta_min=1e-8)
     epochs = 60000
 
     for epoch in range(epochs + 1):
         optimiser.zero_grad()
 
         # Each epoch, new Reynolds number
-        Re_coloc = torch.empty(x_coloc.shape[0], 1).uniform_(Re_min, Re_max).to(device)
-        Re_bnd = torch.empty(x_bnd.shape[0], 1).uniform_(Re_min, Re_max).to(device)
-        Re_in = torch.empty(x_in.shape[0], 1).uniform_(Re_min, Re_max).to(device)
-        Re_slip = torch.empty(x_ceil.shape[0], 1).uniform_(Re_min, Re_max).to(device)
-        Re_out = torch.empty(x_out.shape[0], 1).uniform_(Re_min, Re_max).to(device)
+        Re_coloc = sample_re_log_uniform(x_coloc.shape[0], Re_min, Re_max)
+        Re_bnd = sample_re_log_uniform(x_bnd.shape[0], Re_min, Re_max)
+        Re_in = sample_re_log_uniform(x_in.shape[0], Re_min, Re_max)
+        Re_slip = sample_re_log_uniform(x_ceil.shape[0], Re_min, Re_max)
+        Re_out = sample_re_log_uniform(x_out.shape[0], Re_min, Re_max)
 
         loss, terms = compute_loss(
             model,
@@ -272,7 +279,7 @@ def train(m=0.0, p=0.0, t=0.12, Re_min=200, Re_max=2000):
     model.eval()
 
     # Create a fixed set of Re values to test
-    test_res = torch.linspace(Re_min, Re_max, steps=5).to(device)
+    test_res = torch.linspace(Re_min, Re_max, steps=6).to(device)
     total_val_loss = 0.0
     weight_data = {}
 

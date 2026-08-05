@@ -5,6 +5,7 @@ import matplotlib.pyplot as plt
 from matplotlib.colors import LogNorm
 import pyvista as pv
 from scipy.interpolate import griddata
+from matplotlib.ticker import FormatStrFormatter
 import shapely
 
 from naca_operator import ViscousOperator, generate_naca_polygon, device
@@ -244,22 +245,40 @@ def compare_foam_and_operator(vtk_path, model_path, Re, tag,
     for i, (foam, pred, err, title, cmap) in enumerate(fields):
         vmin = np.nanmin([foam, pred])
         vmax = np.nanmax([foam, pred])
+        # Explicit level boundaries, not an integer count. With `levels=50`,
+        # contourf computes the actual bands from each field's own data
+        # range rather than from vmin/vmax, so truth and prediction (which
+        # don't have identical min/max) get different discretizations even
+        # though they nominally share a colorbar. Pinning levels to the
+        # shared range fixes that.
+        field_levels = np.linspace(vmin, vmax, 51)
 
-        axes[i, 0].contourf(X, Y, foam, levels=50, cmap=cmap, vmin=vmin, vmax=vmax)
+        axes[i, 0].contourf(X, Y, foam, levels=field_levels, cmap=cmap, vmin=vmin, vmax=vmax, extend='both')
         axes[i, 0].set_ylabel(title + '\n$y$', fontsize=12)
 
-        cf1 = axes[i, 1].contourf(X, Y, pred, levels=50, cmap=cmap, vmin=vmin, vmax=vmax)
-        fig.colorbar(cf1, ax=axes[i, :2], location='right', shrink=0.8)
+        cf1 = axes[i, 1].contourf(X, Y, pred, levels=field_levels, cmap=cmap, vmin=vmin, vmax=vmax, extend='both')
+        # Attach to the single prediction axis, not a two-axis span -- passing
+        # a multi-axes list here is what was rendering as an inset overlay
+        # instead of a clean side colorbar.
+        cb1 = fig.colorbar(cf1, ax=axes[i, 1], location='right', shrink=0.8)
+        cb1.ax.yaxis.set_major_formatter(FormatStrFormatter('%.3f'))
 
-        err_floor = 1e-6
-        err_plot = np.clip(err, err_floor, None)
-        err_vmax = np.nanmax(err_plot)
-        log_levels = np.logspace(np.log10(err_floor), np.log10(err_vmax), 50)
-        cf2 = axes[i, 2].contourf(
-            X, Y, err_plot, levels=log_levels, cmap='inferno',
-            norm=LogNorm(vmin=err_floor, vmax=err_vmax)
-        )
-        fig.colorbar(cf2, ax=axes[i, 2], location='right', shrink=0.8, label='Abs. Error')
+        # Same fix for the error panel, and it matters more here: a handful
+        # of severe outlier pixels (e.g. griddata extrapolation at the domain
+        # edges) can push the *real* data max far above the 99th-percentile
+        # cap. With an integer `levels`, contourf builds its bands from that
+        # real max, so almost all 50 levels end up describing values above
+        # your intended vmax -- the entire region you actually care about
+        # (below the cap) can collapse into one or two flat color blocks.
+        # That's what was producing the blocky, banded look in the pressure
+        # panel. `extend='max'` sends anything above err_vmax to a distinct
+        # "over" color instead of silently lumping it into the top band.
+        err_vmax = np.nanpercentile(err, 99)
+        err_levels = np.linspace(0, err_vmax, 51)
+        cf2 = axes[i, 2].contourf(X, Y, err, levels=err_levels, cmap='inferno',
+                                   vmin=0, vmax=err_vmax, extend='max')
+        cb2 = fig.colorbar(cf2, ax=axes[i, 2], location='right', shrink=0.8, label='Abs. Error')
+        cb2.ax.yaxis.set_major_formatter(FormatStrFormatter('%.4f'))
 
         for j in range(3):
             axes[i, j].plot(poly_x, poly_y, color='black', linewidth=1.5)
