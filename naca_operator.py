@@ -243,8 +243,10 @@ def train(m=0.0, p=0.0, t=0.12, Re_min=200, Re_max=2000):
     model = ViscousOperator(Re_min=Re_min, Re_max=Re_max).to(device)
     optimiser = torch.optim.Adam(model.parameters(), lr=1e-3)
 
-    scheduler = torch.optim.lr_scheduler.CosineAnnealingWarmRestarts(optimiser, T_0=4000, T_mult=2, eta_min=1e-8)
+    scheduler = torch.optim.lr_scheduler.CosineAnnealingWarmRestarts(optimiser, T_0=4000, T_mult=2, eta_min=1e-6)
+    # scheduler = torch.optim.lr_scheduler.ExponentialLR(optimiser, gamma=0.9999)
     epochs = 60000
+    loss_history = []
 
     for epoch in range(epochs + 1):
         optimiser.zero_grad()
@@ -270,6 +272,7 @@ def train(m=0.0, p=0.0, t=0.12, Re_min=200, Re_max=2000):
         scheduler.step()
 
         if epoch % 1000 == 0:
+            loss_history.append(loss.item())
             current_lr = optimiser.param_groups[0]['lr']
             print(f"Epoch {epoch:5d} | Loss: {loss.item():.6f} | LR: {current_lr:.2e} | "
                   f"PDE: {terms['PDE']:.5f} | Wall: {terms['Wall']:.5f} | "
@@ -316,6 +319,8 @@ def train(m=0.0, p=0.0, t=0.12, Re_min=200, Re_max=2000):
              y=y_coloc.detach().cpu().numpy().flatten())
 
     np.savez(f'data/attention_weights_{tag}_Re{int(Re_min)}_{int(Re_max)}.npz', **weight_data)
+
+    np.save('data/loss_history.npy', np.array(loss_history))
 
 if __name__ == "__main__":
     train(m=0.0, p=0.0, t=0.12, Re_min=200, Re_max=2000)
