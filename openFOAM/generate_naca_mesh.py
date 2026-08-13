@@ -1,5 +1,5 @@
 """
-Generate a 2D-extruded NACA 0012 mesh (matching the PINN's domain: x in [-3,5], y in [-3,3])
+Generate a 2D-extruded NACA 0012 mesh
 with boundary-layer clustering suitable for a laminar simpleFoam run.
 Output: naca_mesh.msh (v2.2 ASCII, readable by gmshToFoam)
 """
@@ -47,8 +47,8 @@ def naca_coords(m=0.02, p=0.4, t=0.12, n=160, c=1.0):
 
 xb, yb = naca_coords()
 
-# ---------- Domain (matches PINN box) ----------
-X_MIN, X_MAX, Y_MIN, Y_MAX = -3.0, 5.0, -3.0, 3.0
+# ---------- Domain  ----------
+X_MIN, X_MAX, Y_MIN, Y_MAX = -5.0, 8.0, -5.0, 5.0
 Z_THICK = 0.1          # single-cell extrusion depth for 2D OpenFOAM case
 FIRST_LAYER = 1e-4     # first cell height off the wall (chord units)
 BL_RATIO = 1.2         # growth ratio through the boundary layer

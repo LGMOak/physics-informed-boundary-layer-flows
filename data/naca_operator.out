@@ -1,74 +1,74 @@
 Training on: cuda
 
 Training PI-DeepONet NACA 0012, Re range: [200, 2000]
-Epoch     0 | Loss: 24.237751 | LR: 1.00e-03 | PDE: 0.15229 | Wall: 0.79736 | W_max: 4.19 | W_min: 0.20
-Epoch  1000 | Loss: 0.028861 | LR: 9.05e-04 | PDE: 0.02564 | Wall: 0.00013 | W_max: 13.36 | W_min: 0.20
-Epoch  2000 | Loss: 0.019848 | LR: 8.19e-04 | PDE: 0.01779 | Wall: 0.00007 | W_max: 20.00 | W_min: 0.20
-Epoch  3000 | Loss: 0.019804 | LR: 7.41e-04 | PDE: 0.01669 | Wall: 0.00007 | W_max: 20.00 | W_min: 0.20
-Epoch  4000 | Loss: 0.021449 | LR: 6.70e-04 | PDE: 0.01744 | Wall: 0.00010 | W_max: 20.00 | W_min: 0.20
-Epoch  5000 | Loss: 0.018201 | LR: 6.06e-04 | PDE: 0.01624 | Wall: 0.00007 | W_max: 20.00 | W_min: 0.20
-Epoch  6000 | Loss: 0.017172 | LR: 5.49e-04 | PDE: 0.01528 | Wall: 0.00006 | W_max: 20.00 | W_min: 0.20
-Epoch  7000 | Loss: 0.014316 | LR: 4.97e-04 | PDE: 0.01253 | Wall: 0.00008 | W_max: 20.00 | W_min: 0.20
-Epoch  8000 | Loss: 0.012066 | LR: 4.49e-04 | PDE: 0.00985 | Wall: 0.00011 | W_max: 20.00 | W_min: 0.20
-Epoch  9000 | Loss: 0.009121 | LR: 4.07e-04 | PDE: 0.00751 | Wall: 0.00011 | W_max: 20.00 | W_min: 0.20
-Epoch 10000 | Loss: 0.007941 | LR: 3.68e-04 | PDE: 0.00628 | Wall: 0.00007 | W_max: 20.00 | W_min: 0.20
-Epoch 11000 | Loss: 0.005612 | LR: 3.33e-04 | PDE: 0.00429 | Wall: 0.00010 | W_max: 20.00 | W_min: 0.20
-Epoch 12000 | Loss: 0.003606 | LR: 3.01e-04 | PDE: 0.00288 | Wall: 0.00004 | W_max: 20.00 | W_min: 0.20
-Epoch 13000 | Loss: 0.003117 | LR: 2.72e-04 | PDE: 0.00243 | Wall: 0.00003 | W_max: 20.00 | W_min: 0.20
-Epoch 14000 | Loss: 0.002880 | LR: 2.47e-04 | PDE: 0.00224 | Wall: 0.00003 | W_max: 20.00 | W_min: 0.20
-Epoch 15000 | Loss: 0.002288 | LR: 2.23e-04 | PDE: 0.00192 | Wall: 0.00002 | W_max: 20.00 | W_min: 0.20
-Epoch 16000 | Loss: 0.002528 | LR: 2.02e-04 | PDE: 0.00205 | Wall: 0.00003 | W_max: 20.00 | W_min: 0.20
-Epoch 17000 | Loss: 0.002086 | LR: 1.83e-04 | PDE: 0.00171 | Wall: 0.00002 | W_max: 20.00 | W_min: 0.20
-Epoch 18000 | Loss: 0.002074 | LR: 1.65e-04 | PDE: 0.00160 | Wall: 0.00003 | W_max: 20.00 | W_min: 0.20
-Epoch 19000 | Loss: 0.001992 | LR: 1.50e-04 | PDE: 0.00167 | Wall: 0.00002 | W_max: 20.00 | W_min: 0.20
-Epoch 20000 | Loss: 0.001766 | LR: 1.35e-04 | PDE: 0.00148 | Wall: 0.00002 | W_max: 20.00 | W_min: 0.20
-Epoch 21000 | Loss: 0.001757 | LR: 1.22e-04 | PDE: 0.00143 | Wall: 0.00002 | W_max: 20.00 | W_min: 0.20
-Epoch 22000 | Loss: 0.001572 | LR: 1.11e-04 | PDE: 0.00128 | Wall: 0.00002 | W_max: 20.00 | W_min: 0.20
-Epoch 23000 | Loss: 0.001741 | LR: 1.00e-04 | PDE: 0.00150 | Wall: 0.00002 | W_max: 20.00 | W_min: 0.20
-Epoch 24000 | Loss: 0.001477 | LR: 9.07e-05 | PDE: 0.00124 | Wall: 0.00002 | W_max: 20.00 | W_min: 0.20
-Epoch 25000 | Loss: 0.001493 | LR: 8.21e-05 | PDE: 0.00126 | Wall: 0.00002 | W_max: 20.00 | W_min: 0.20
-Epoch 26000 | Loss: 0.001431 | LR: 7.43e-05 | PDE: 0.00125 | Wall: 0.00001 | W_max: 20.00 | W_min: 0.20
-Epoch 27000 | Loss: 0.001393 | LR: 6.72e-05 | PDE: 0.00120 | Wall: 0.00002 | W_max: 20.00 | W_min: 0.20
-Epoch 28000 | Loss: 0.001348 | LR: 6.08e-05 | PDE: 0.00114 | Wall: 0.00002 | W_max: 20.00 | W_min: 0.20
-Epoch 29000 | Loss: 0.001320 | LR: 5.50e-05 | PDE: 0.00115 | Wall: 0.00001 | W_max: 20.00 | W_min: 0.20
-Epoch 30000 | Loss: 0.001249 | LR: 4.98e-05 | PDE: 0.00105 | Wall: 0.00002 | W_max: 20.00 | W_min: 0.20
-Epoch 31000 | Loss: 0.001213 | LR: 4.50e-05 | PDE: 0.00105 | Wall: 0.00001 | W_max: 20.00 | W_min: 0.20
-Epoch 32000 | Loss: 0.001140 | LR: 4.08e-05 | PDE: 0.00100 | Wall: 0.00001 | W_max: 20.00 | W_min: 0.20
-Epoch 33000 | Loss: 0.001192 | LR: 3.69e-05 | PDE: 0.00104 | Wall: 0.00001 | W_max: 20.00 | W_min: 0.20
-Epoch 34000 | Loss: 0.001066 | LR: 3.34e-05 | PDE: 0.00092 | Wall: 0.00001 | W_max: 20.00 | W_min: 0.20
-Epoch 35000 | Loss: 0.001004 | LR: 3.02e-05 | PDE: 0.00085 | Wall: 0.00001 | W_max: 20.00 | W_min: 0.20
-Epoch 36000 | Loss: 0.000990 | LR: 2.73e-05 | PDE: 0.00085 | Wall: 0.00001 | W_max: 20.00 | W_min: 0.20
-Epoch 37000 | Loss: 0.001063 | LR: 2.47e-05 | PDE: 0.00093 | Wall: 0.00001 | W_max: 20.00 | W_min: 0.20
-Epoch 38000 | Loss: 0.000919 | LR: 2.24e-05 | PDE: 0.00079 | Wall: 0.00001 | W_max: 20.00 | W_min: 0.20
-Epoch 39000 | Loss: 0.001022 | LR: 2.02e-05 | PDE: 0.00090 | Wall: 0.00001 | W_max: 20.00 | W_min: 0.20
-Epoch 40000 | Loss: 0.000975 | LR: 1.83e-05 | PDE: 0.00084 | Wall: 0.00001 | W_max: 20.00 | W_min: 0.20
-Epoch 41000 | Loss: 0.000969 | LR: 1.66e-05 | PDE: 0.00086 | Wall: 0.00001 | W_max: 20.00 | W_min: 0.20
-Epoch 42000 | Loss: 0.000971 | LR: 1.50e-05 | PDE: 0.00085 | Wall: 0.00001 | W_max: 20.00 | W_min: 0.20
-Epoch 43000 | Loss: 0.000920 | LR: 1.36e-05 | PDE: 0.00079 | Wall: 0.00001 | W_max: 20.00 | W_min: 0.20
-Epoch 44000 | Loss: 0.000879 | LR: 1.23e-05 | PDE: 0.00077 | Wall: 0.00001 | W_max: 20.00 | W_min: 0.20
-Epoch 45000 | Loss: 0.000856 | LR: 1.11e-05 | PDE: 0.00074 | Wall: 0.00001 | W_max: 20.00 | W_min: 0.20
-Epoch 46000 | Loss: 0.000875 | LR: 1.00e-05 | PDE: 0.00076 | Wall: 0.00001 | W_max: 20.00 | W_min: 0.20
-Epoch 47000 | Loss: 0.000813 | LR: 9.09e-06 | PDE: 0.00071 | Wall: 0.00001 | W_max: 20.00 | W_min: 0.20
-Epoch 48000 | Loss: 0.000923 | LR: 8.23e-06 | PDE: 0.00082 | Wall: 0.00001 | W_max: 20.00 | W_min: 0.20
-Epoch 49000 | Loss: 0.000837 | LR: 7.44e-06 | PDE: 0.00072 | Wall: 0.00001 | W_max: 20.00 | W_min: 0.20
-Epoch 50000 | Loss: 0.000831 | LR: 6.74e-06 | PDE: 0.00073 | Wall: 0.00001 | W_max: 20.00 | W_min: 0.20
-Epoch 51000 | Loss: 0.000801 | LR: 6.09e-06 | PDE: 0.00069 | Wall: 0.00001 | W_max: 20.00 | W_min: 0.20
-Epoch 52000 | Loss: 0.000812 | LR: 5.51e-06 | PDE: 0.00071 | Wall: 0.00001 | W_max: 20.00 | W_min: 0.20
-Epoch 53000 | Loss: 0.000820 | LR: 4.99e-06 | PDE: 0.00071 | Wall: 0.00001 | W_max: 20.00 | W_min: 0.20
-Epoch 54000 | Loss: 0.000834 | LR: 4.51e-06 | PDE: 0.00073 | Wall: 0.00001 | W_max: 20.00 | W_min: 0.20
-Epoch 55000 | Loss: 0.000775 | LR: 4.09e-06 | PDE: 0.00067 | Wall: 0.00001 | W_max: 20.00 | W_min: 0.20
-Epoch 56000 | Loss: 0.000813 | LR: 3.70e-06 | PDE: 0.00071 | Wall: 0.00001 | W_max: 20.00 | W_min: 0.20
-Epoch 57000 | Loss: 0.000755 | LR: 3.34e-06 | PDE: 0.00066 | Wall: 0.00001 | W_max: 20.00 | W_min: 0.20
-Epoch 58000 | Loss: 0.000757 | LR: 3.03e-06 | PDE: 0.00066 | Wall: 0.00001 | W_max: 20.00 | W_min: 0.20
-Epoch 59000 | Loss: 0.000752 | LR: 2.74e-06 | PDE: 0.00065 | Wall: 0.00001 | W_max: 20.00 | W_min: 0.20
-Epoch 60000 | Loss: 0.000889 | LR: 2.48e-06 | PDE: 0.00079 | Wall: 0.00001 | W_max: 20.00 | W_min: 0.20
+Epoch     0 | Loss: 25.874741 | LR: 1.00e-03 | PDE: 0.13869 | Wall: 1.23196 | W_max: 4.67 | W_min: 0.20
+Epoch  1000 | Loss: 0.005793 | LR: 8.53e-04 | PDE: 0.00531 | Wall: 0.00003 | W_max: 5.65 | W_min: 0.20
+Epoch  2000 | Loss: 0.004150 | LR: 5.00e-04 | PDE: 0.00394 | Wall: 0.00001 | W_max: 5.56 | W_min: 0.20
+Epoch  3000 | Loss: 0.003566 | LR: 1.47e-04 | PDE: 0.00340 | Wall: 0.00001 | W_max: 6.34 | W_min: 0.20
+Epoch  4000 | Loss: 0.003458 | LR: 1.00e-03 | PDE: 0.00330 | Wall: 0.00001 | W_max: 6.53 | W_min: 0.20
+Epoch  5000 | Loss: 0.004306 | LR: 9.62e-04 | PDE: 0.00406 | Wall: 0.00001 | W_max: 5.65 | W_min: 0.20
+Epoch  6000 | Loss: 0.003069 | LR: 8.54e-04 | PDE: 0.00293 | Wall: 0.00001 | W_max: 7.47 | W_min: 0.20
+Epoch  7000 | Loss: 0.002375 | LR: 6.91e-04 | PDE: 0.00228 | Wall: 0.00000 | W_max: 9.31 | W_min: 0.20
+Epoch  8000 | Loss: 0.001927 | LR: 5.00e-04 | PDE: 0.00185 | Wall: 0.00000 | W_max: 10.96 | W_min: 0.20
+Epoch  9000 | Loss: 0.001700 | LR: 3.09e-04 | PDE: 0.00160 | Wall: 0.00000 | W_max: 14.48 | W_min: 0.20
+Epoch 10000 | Loss: 0.001535 | LR: 1.47e-04 | PDE: 0.00147 | Wall: 0.00000 | W_max: 18.37 | W_min: 0.20
+Epoch 11000 | Loss: 0.001492 | LR: 3.89e-05 | PDE: 0.00143 | Wall: 0.00000 | W_max: 19.61 | W_min: 0.20
+Epoch 12000 | Loss: 0.001480 | LR: 1.00e-03 | PDE: 0.00142 | Wall: 0.00000 | W_max: 20.00 | W_min: 0.20
+Epoch 13000 | Loss: 0.002265 | LR: 9.90e-04 | PDE: 0.00213 | Wall: 0.00000 | W_max: 9.63 | W_min: 0.20
+Epoch 14000 | Loss: 0.001687 | LR: 9.62e-04 | PDE: 0.00162 | Wall: 0.00000 | W_max: 15.26 | W_min: 0.20
+Epoch 15000 | Loss: 0.001523 | LR: 9.16e-04 | PDE: 0.00145 | Wall: 0.00000 | W_max: 20.00 | W_min: 0.20
+Epoch 16000 | Loss: 0.001547 | LR: 8.54e-04 | PDE: 0.00147 | Wall: 0.00000 | W_max: 20.00 | W_min: 0.20
+Epoch 17000 | Loss: 0.001428 | LR: 7.78e-04 | PDE: 0.00132 | Wall: 0.00000 | W_max: 20.00 | W_min: 0.20
+Epoch 18000 | Loss: 0.001406 | LR: 6.92e-04 | PDE: 0.00129 | Wall: 0.00001 | W_max: 20.00 | W_min: 0.20
+Epoch 19000 | Loss: 0.001302 | LR: 5.98e-04 | PDE: 0.00124 | Wall: 0.00000 | W_max: 20.00 | W_min: 0.20
+Epoch 20000 | Loss: 0.001362 | LR: 5.00e-04 | PDE: 0.00121 | Wall: 0.00000 | W_max: 20.00 | W_min: 0.20
+Epoch 21000 | Loss: 0.001254 | LR: 4.03e-04 | PDE: 0.00120 | Wall: 0.00000 | W_max: 20.00 | W_min: 0.20
+Epoch 22000 | Loss: 0.001203 | LR: 3.09e-04 | PDE: 0.00114 | Wall: 0.00000 | W_max: 20.00 | W_min: 0.20
+Epoch 23000 | Loss: 0.001120 | LR: 2.23e-04 | PDE: 0.00109 | Wall: 0.00000 | W_max: 20.00 | W_min: 0.20
+Epoch 24000 | Loss: 0.000966 | LR: 1.47e-04 | PDE: 0.00093 | Wall: 0.00000 | W_max: 20.00 | W_min: 0.20
+Epoch 25000 | Loss: 0.000749 | LR: 8.51e-05 | PDE: 0.00073 | Wall: 0.00000 | W_max: 20.00 | W_min: 0.20
+Epoch 26000 | Loss: 0.000658 | LR: 3.90e-05 | PDE: 0.00065 | Wall: 0.00000 | W_max: 20.00 | W_min: 0.20
+Epoch 27000 | Loss: 0.000621 | LR: 1.06e-05 | PDE: 0.00061 | Wall: 0.00000 | W_max: 20.00 | W_min: 0.20
+Epoch 28000 | Loss: 0.000617 | LR: 1.00e-03 | PDE: 0.00061 | Wall: 0.00000 | W_max: 20.00 | W_min: 0.20
+Epoch 29000 | Loss: 0.001809 | LR: 9.98e-04 | PDE: 0.00170 | Wall: 0.00000 | W_max: 20.00 | W_min: 0.20
+Epoch 30000 | Loss: 0.001513 | LR: 9.90e-04 | PDE: 0.00146 | Wall: 0.00000 | W_max: 20.00 | W_min: 0.20
+Epoch 31000 | Loss: 0.001396 | LR: 9.78e-04 | PDE: 0.00135 | Wall: 0.00000 | W_max: 20.00 | W_min: 0.20
+Epoch 32000 | Loss: 0.001159 | LR: 9.62e-04 | PDE: 0.00111 | Wall: 0.00000 | W_max: 20.00 | W_min: 0.20
+Epoch 33000 | Loss: 0.001013 | LR: 9.41e-04 | PDE: 0.00091 | Wall: 0.00000 | W_max: 20.00 | W_min: 0.20
+Epoch 34000 | Loss: 0.001114 | LR: 9.16e-04 | PDE: 0.00107 | Wall: 0.00000 | W_max: 20.00 | W_min: 0.20
+Epoch 35000 | Loss: 0.000899 | LR: 8.87e-04 | PDE: 0.00086 | Wall: 0.00000 | W_max: 20.00 | W_min: 0.20
+Epoch 36000 | Loss: 0.000781 | LR: 8.54e-04 | PDE: 0.00065 | Wall: 0.00001 | W_max: 20.00 | W_min: 0.20
+Epoch 37000 | Loss: 0.000537 | LR: 8.17e-04 | PDE: 0.00048 | Wall: 0.00000 | W_max: 20.00 | W_min: 0.20
+Epoch 38000 | Loss: 0.001027 | LR: 7.78e-04 | PDE: 0.00099 | Wall: 0.00000 | W_max: 20.00 | W_min: 0.20
+Epoch 39000 | Loss: 0.000576 | LR: 7.36e-04 | PDE: 0.00055 | Wall: 0.00000 | W_max: 20.00 | W_min: 0.20
+Epoch 40000 | Loss: 0.000478 | LR: 6.92e-04 | PDE: 0.00039 | Wall: 0.00001 | W_max: 20.00 | W_min: 0.20
+Epoch 41000 | Loss: 0.000273 | LR: 6.45e-04 | PDE: 0.00025 | Wall: 0.00000 | W_max: 20.00 | W_min: 0.20
+Epoch 42000 | Loss: 0.000226 | LR: 5.98e-04 | PDE: 0.00018 | Wall: 0.00000 | W_max: 20.00 | W_min: 0.20
+Epoch 43000 | Loss: 0.000259 | LR: 5.49e-04 | PDE: 0.00015 | Wall: 0.00000 | W_max: 20.00 | W_min: 0.20
+Epoch 44000 | Loss: 0.000177 | LR: 5.00e-04 | PDE: 0.00011 | Wall: 0.00000 | W_max: 20.00 | W_min: 0.20
+Epoch 45000 | Loss: 0.000107 | LR: 4.51e-04 | PDE: 0.00007 | Wall: 0.00000 | W_max: 20.00 | W_min: 0.20
+Epoch 46000 | Loss: 0.000098 | LR: 4.03e-04 | PDE: 0.00006 | Wall: 0.00000 | W_max: 20.00 | W_min: 0.20
+Epoch 47000 | Loss: 0.000051 | LR: 3.55e-04 | PDE: 0.00004 | Wall: 0.00000 | W_max: 20.00 | W_min: 0.20
+Epoch 48000 | Loss: 0.000064 | LR: 3.09e-04 | PDE: 0.00004 | Wall: 0.00000 | W_max: 20.00 | W_min: 0.20
+Epoch 49000 | Loss: 0.000056 | LR: 2.65e-04 | PDE: 0.00003 | Wall: 0.00000 | W_max: 20.00 | W_min: 0.20
+Epoch 50000 | Loss: 0.000031 | LR: 2.23e-04 | PDE: 0.00003 | Wall: 0.00000 | W_max: 20.00 | W_min: 0.20
+Epoch 51000 | Loss: 0.000033 | LR: 1.84e-04 | PDE: 0.00003 | Wall: 0.00000 | W_max: 20.00 | W_min: 0.20
+Epoch 52000 | Loss: 0.000029 | LR: 1.47e-04 | PDE: 0.00002 | Wall: 0.00000 | W_max: 20.00 | W_min: 0.20
+Epoch 53000 | Loss: 0.000025 | LR: 1.14e-04 | PDE: 0.00002 | Wall: 0.00000 | W_max: 20.00 | W_min: 0.20
+Epoch 54000 | Loss: 0.000024 | LR: 8.52e-05 | PDE: 0.00002 | Wall: 0.00000 | W_max: 20.00 | W_min: 0.20
+Epoch 55000 | Loss: 0.000020 | LR: 6.00e-05 | PDE: 0.00002 | Wall: 0.00000 | W_max: 20.00 | W_min: 0.20
+Epoch 56000 | Loss: 0.000018 | LR: 3.90e-05 | PDE: 0.00002 | Wall: 0.00000 | W_max: 20.00 | W_min: 0.20
+Epoch 57000 | Loss: 0.000017 | LR: 2.25e-05 | PDE: 0.00002 | Wall: 0.00000 | W_max: 20.00 | W_min: 0.20
+Epoch 58000 | Loss: 0.000016 | LR: 1.06e-05 | PDE: 0.00002 | Wall: 0.00000 | W_max: 20.00 | W_min: 0.20
+Epoch 59000 | Loss: 0.000017 | LR: 3.40e-06 | PDE: 0.00002 | Wall: 0.00000 | W_max: 20.00 | W_min: 0.20
+Epoch 60000 | Loss: 0.000016 | LR: 1.00e-03 | PDE: 0.00002 | Wall: 0.00000 | W_max: 20.00 | W_min: 0.21
 
 Evaluating Final Operator Loss across Re spectrum...
-Re =  200 | Loss: 0.002834 | PDE: 0.00260 | W_max: 20.00 | W_min: 0.20
-Re =  560 | Loss: 0.000612 | PDE: 0.00055 | W_max: 20.00 | W_min: 0.20
-Re =  920 | Loss: 0.000376 | PDE: 0.00033 | W_max: 20.00 | W_min: 0.20
-Re = 1280 | Loss: 0.000496 | PDE: 0.00042 | W_max: 20.00 | W_min: 0.20
-Re = 1640 | Loss: 0.000840 | PDE: 0.00072 | W_max: 20.00 | W_min: 0.20
-Re = 2000 | Loss: 0.001318 | PDE: 0.00116 | W_max: 20.00 | W_min: 0.20
+Re =  200 | Loss: 0.005069 | PDE: 0.00289 | W_max: 20.00 | W_min: 0.20
+Re =  560 | Loss: 0.001792 | PDE: 0.00122 | W_max: 20.00 | W_min: 0.20
+Re =  920 | Loss: 0.001454 | PDE: 0.00102 | W_max: 20.00 | W_min: 0.20
+Re = 1280 | Loss: 0.001778 | PDE: 0.00112 | W_max: 20.00 | W_min: 0.20
+Re = 1640 | Loss: 0.002249 | PDE: 0.00129 | W_max: 20.00 | W_min: 0.20
+Re = 2000 | Loss: 0.002717 | PDE: 0.00147 | W_max: 20.00 | W_min: 0.20
 
-Average Validation Loss across spectrum: 0.001079
+Average Validation Loss across spectrum: 0.002510

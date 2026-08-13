@@ -44,18 +44,45 @@ def generate_naca_polygon(num_points=600, m=0.0, p=0.0, t=0.12, c=1.0):
     to_tensor = lambda arr: torch.tensor(arr[:-1], dtype=torch.float32).view(-1, 1).to(device)
     return to_tensor(xb), to_tensor(yb), airfoil_poly
 
-def generate_collocation_points(n_points, airfoil_poly, x_min=-1.5, x_max=5.0, y_min=-1.5, y_max=1.5):
-    n_draw = int(n_points * 1.5)
-    x = np.random.uniform(x_min, x_max, n_draw)
-    y = np.random.uniform(y_min, y_max, n_draw)
+
+def generate_collocation_points(n_points, airfoil_poly, x_min=-5.0, x_max=8.0, y_min=-5.0, y_max=5.0):
+    p_bg = 0.40
+    p_near = 0.35
+    p_wake = 0.25
+
+    # Oversample
+    n_total_draw = int(n_points * 1.5)
+    n_bg = int(n_total_draw * p_bg)
+    n_near = int(n_total_draw * p_near)
+    n_wake = n_total_draw - n_bg - n_near
+
+    # Background Distribution (Uniform Freestream)
+    x_bg = np.random.uniform(x_min, x_max, n_bg)
+    y_bg = np.random.uniform(y_min, y_max, n_bg)
+
+    # Near-Surface Distribution (Boundary Layer)
+    x_near = np.random.uniform(-0.2, 1.2, n_near)
+    y_near = np.random.normal(0.0, 0.15, n_near)
+
+    # 4. Wake Distribution (Downstream Effects)
+    x_wake = np.random.uniform(1.0, x_max, n_wake)
+    y_wake = np.random.normal(0.0, 0.35, n_wake)
+
+    x = np.concatenate([x_bg, x_near, x_wake])
+    y = np.concatenate([y_bg, y_near, y_wake])
+
     pts = shapely.points(x, y)
     mask = ~shapely.contains(airfoil_poly, pts)
-    x_val, y_val = x[mask][:n_points], y[mask][:n_points]
+    x_val, y_val = x[mask], y[mask]
+
+    indices = np.random.permutation(len(x_val))
+    x_val = x_val[indices][:n_points]
+    y_val = y_val[indices][:n_points]
 
     to_tensor = lambda arr: torch.tensor(arr, dtype=torch.float32).view(-1, 1).to(device)
     return to_tensor(x_val), to_tensor(y_val)
 
-def generate_outer_boundaries(n_points=1000, x_min=-1.5, x_max=5.0, y_min=-1.5, y_max=1.5):
+def generate_outer_boundaries(n_points=1000, x_min=-5.0, x_max=8.0, y_min=-5.0, y_max=5.0):
     to_tensor = lambda arr: torch.tensor(arr, dtype=torch.float32).view(-1, 1).to(device)
     n = n_points // 4
 
@@ -81,7 +108,7 @@ def sample_re_log_uniform(n, Re_min, Re_max):
     return torch.exp(log_re)
 
 class ViscousOperator(nn.Module):
-    def __init__(self, Re_min=200, Re_max=2000, trunk_dim=128, branch_dim=32, p_dim=50, trunk_layers=6):
+    def __init__(self, Re_min=200, Re_max=2000, trunk_dim=128, branch_dim=32, p_dim=16, trunk_layers=6):
         super().__init__()
         self.phi = nn.Tanh()
 
