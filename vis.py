@@ -31,8 +31,8 @@ def _draw_airfoil(ax, poly):
 
 def plot_collocation_weights(coloc_npz_path, weights_npz_path, tag,
                               m=0.0, p=0.0, t=0.12,
-                              x_range=(-1.5, 5.0), y_range=(-1.5, 1.5),
-                              clamp_min=0.2, clamp_max=10.0,
+                              x_range=(-2, 5.0), y_range=(-3, 3),
+                              clamp_min=0.2, clamp_max=20.0,
                               save_dir='figures'):
     """
     Scatter the fixed collocation points, colored by their per-point residual
@@ -99,7 +99,7 @@ def plot_collocation_weights(coloc_npz_path, weights_npz_path, tag,
 
 def plot_field_sweep(model_path, re_list, tag, m=0.0, p=0.0, t=0.12,
                       Re_min=200, Re_max=2000,
-                      x_range=(-1.5, 5.0), y_range=(-1.5, 1.5),
+                      x_range=(-2, 5.0), y_range=(-3, 3),
                       resolution=200, save_dir='figures'):
     """
     Evaluate the trained operator at several Re values and plot u, v, p
@@ -175,7 +175,7 @@ def compare_foam_and_operator(vtk_path, model_path, Re, tag,
                                m=0.0, p=0.0, t=0.12,
                                Re_min=200, Re_max=2000,
                                resolution=200,
-                               x_range=(-1.5, 5.0), y_range=(-1.5, 1.5),
+                               x_range=(-2, 5.0), y_range=(-3, 3),
                                save_dir='figures'):
     """
     Same structure as vis.py's compare_foam_and_pinn, but for the operator:
