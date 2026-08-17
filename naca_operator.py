@@ -9,6 +9,18 @@ device = torch.device("cuda" if torch.cuda.is_available() else
                       "xpu" if torch.xpu.is_available() else "cpu")
 print(f"Training on: {device}")
 
+if device.type == "cuda":
+    N_COLLOC = 80000
+    N_BOUNDARY = 8000
+    EPOCHS = 30000
+    T_0 = 6000
+else:
+    N_COLLOC = 25000
+    N_BOUNDARY = 4000
+    EPOCHS = 6000
+    T_0 = 2000
+
+
 def naca_camber_thickness(x, m, p, t):
     yt = 5 * t * (0.2969 * np.sqrt(x) - 0.1260 * x - 0.3516 * x ** 2 + 0.2843 * x ** 3 - 0.1015 * x ** 4)
     yc = np.zeros_like(x)
@@ -45,7 +57,7 @@ def generate_naca_polygon(num_points=600, m=0.0, p=0.0, t=0.12, c=1.0):
     return to_tensor(xb), to_tensor(yb), airfoil_poly
 
 def generate_collocation_points(n_points, airfoil_poly,
-                                x_min=-2.0, x_max=5.0, y_min=-3.0, y_max=3.0, near_body_scale=0.25, wake_y_scale=0.65,
+                                x_min=-2.0, x_max=5.0, y_min=-3.0, y_max=3.0, near_body_scale=0.25, wake_y_scale=0.8,
                                 wake_x_center=1.5, wake_x_scale=2.0, oversample=3.0, max_rounds=25):
     """
     Monte-Carlo rejection collocation point sampling. Density decays smoothly with distance.
@@ -115,20 +127,26 @@ def generate_outer_boundaries(n_points=1000, x_min=-2.0, x_max=5.0, y_min=-3.0, 
     return (to_tensor(x_in), to_tensor(y_in), to_tensor(x_ceil), to_tensor(y_ceil),
             to_tensor(x_floor), to_tensor(y_floor), to_tensor(x_out), to_tensor(y_out))
 
-def sample_re_log_uniform(n, Re_min, Re_max):
-    log_min = np.log(Re_min)
-    log_max = np.log(Re_max)
+def sample_alpha(n, alpha_min, alpha_max):
+    """Latin Hypercube Sampling Strategy"""
+    bin_edges = torch.linspace(alpha_min, alpha_max, steps=n+1, device=device)
+    bin_widths = bin_edges[1:] - bin_edges[:-1]
 
-    log_re = torch.empty(n, 1).uniform_(log_min, log_max).to(device)
-    return torch.exp(log_re)
+    random_offsets = torch.rand(n, device=device) * bin_widths
+    alpha = bin_edges[:-1] + random_offsets
+
+    alpha = alpha[torch.randperm(n, device=device)].view(-1, 1)
+    return alpha
 
 class ViscousOperator(nn.Module):
-    def __init__(self, Re_min=200, Re_max=2000, trunk_dim=128, branch_dim=64, p_dim=64, trunk_layers=6):
+    def __init__(self, alpha_min_deg=-5.0, alpha_max_deg=5.0, Re=500.0,
+                 trunk_dim=128, branch_dim=64, p_dim=64, trunk_layers=6):
         super().__init__()
         self.phi = nn.Tanh()
 
-        self.Re_min = Re_min
-        self.Re_max = Re_max
+        self.Re = Re
+        self.alpha_min = np.deg2rad(alpha_min_deg)
+        self.alpha_max = np.deg2rad(alpha_max_deg)
 
         # trunk network (spatial x,y)
         self.m_gate = nn.Linear(2, trunk_dim)
@@ -154,17 +172,11 @@ class ViscousOperator(nn.Module):
             nn.Linear(hidden_dim, out_dim)
         )
 
-    def normalise_Re(self, Re):
-        log_re = torch.log(Re)
+    def normalise_alpha(self, alpha):
+        return 2.0 * (alpha - self.alpha_min) / (self.alpha_max - self.alpha_min) - 1.0
 
-        log_min = torch.log(torch.tensor(self.Re_min, dtype=torch.float32, device=Re.device))
-        log_max = torch.log(torch.tensor(self.Re_max, dtype=torch.float32, device=Re.device))
-
-        return 2.0 * (log_re - log_min) / (log_max - log_min) - 1.0
-
-    def forward(self, Re, x, y):
-        # Normalise Re
-        Re_scaled = self.normalise_Re(Re)
+    def forward(self, alpha, x, y):
+        alpha_scaled = self.normalise_alpha(alpha)
 
         # Trunk pass
         inputs = torch.cat([x, y], dim=1)
@@ -177,26 +189,30 @@ class ViscousOperator(nn.Module):
         t = self.trunk_out(h)
 
         # Branch pass
-        b_u = self.branch_u(Re_scaled)
-        b_v = self.branch_v(Re_scaled)
-        b_p = self.branch_p(Re_scaled)
+        b_u = self.branch_u(alpha_scaled)
+        b_v = self.branch_v(alpha_scaled)
+        b_p = self.branch_p(alpha_scaled)
 
         raw_u = torch.sum(b_u * t, dim=1, keepdim=True) + self.bias_u
         raw_v = torch.sum(b_v * t, dim=1, keepdim=True) + self.bias_v
         raw_p = torch.sum(b_p * t, dim=1, keepdim=True) + self.bias_p
 
-        u = 1.0 + raw_u
-        v = 0.0 + raw_v
+        # Background freestream reference frame changes
+        u_inf = torch.cos(alpha)
+        v_inf = torch.sin(alpha)
+
+        u = u_inf + raw_u
+        v = v_inf + raw_v
         p = 0.0 + raw_p
 
         return u, v, p
 
 
-def compute_pde_residuals(model, Re, x, y):
+def compute_pde_residuals(model, alpha, x, y):
     x = x.clone().requires_grad_(True)
     y = y.clone().requires_grad_(True)
 
-    u, v, p = model(Re, x, y)
+    u, v, p = model(alpha, x, y)
 
     def grad(f, wrt):
         return torch.autograd.grad(f, wrt, torch.ones_like(f), create_graph=True)[0]
@@ -209,7 +225,7 @@ def compute_pde_residuals(model, Re, x, y):
     v_xx, v_yy = grad(v_x, x), grad(v_y, y)
 
     # Use true Re for the physics equation
-    inv_Re = 1.0 / Re
+    inv_Re = 1.0 / model.Re
 
     continuity = u_x + v_y
     mom_x = u * u_x + v * u_y + p_x - inv_Re * (u_xx + u_yy)
@@ -217,49 +233,44 @@ def compute_pde_residuals(model, Re, x, y):
 
     return continuity, mom_x, mom_y
 
-
 def compute_loss(model, Re_coloc, x_coloc, y_coloc,
-                 Re_in, x_in, y_in,
-                 Re_slip, x_ceil, y_ceil, x_floor, y_floor,
-                 Re_out, x_out, y_out,
-                 Re_bnd, x_bnd, y_bnd):
+                 alpha_in, x_in, y_in,
+                 alpha_slip, x_ceil, y_ceil, x_floor, y_floor,
+                 alpha_out, x_out, y_out,
+                 alpha_bnd, x_bnd, y_bnd):
     res_cont, res_mom_x, res_mom_y = compute_pde_residuals(model, Re_coloc, x_coloc, y_coloc)
     pointwise = res_cont ** 2 + res_mom_x ** 2 + res_mom_y ** 2
-
-    # with torch.no_grad():
-    #     # Calculate the raw target weights for this epoch
-    #     target_weights = pointwise.detach() + 1e-6
-    #     target_weights = target_weights / torch.mean(target_weights)
-    #     weights = torch.clamp(target_weights, min=0.2, max=20.0)
-    #
-    #     w_max = torch.max(weights).item()
-    #     w_min = torch.min(weights).item()
 
     loss_pde = torch.mean(pointwise)
 
     # Airfoil (No-Slip)
-    u_b, v_b, _ = model(Re_bnd, x_bnd, y_bnd)
+    u_b, v_b, _ = model(alpha_bnd, x_bnd, y_bnd)
     loss_wall = torch.mean(u_b ** 2 + v_b ** 2)
 
     # Inlet
-    u_in, v_in, _ = model(Re_in, x_in, y_in)
-    loss_inlet = torch.mean((u_in - 1.0) ** 2 + v_in ** 2)
+    u_in, v_in, _ = model(alpha_in, x_in, y_in)
+    u_inf_in = torch.cos(alpha_in)
+    v_inf_in = torch.sin(alpha_in)
+    loss_inlet = torch.mean((u_in - u_inf_in) ** 2 + (v_in - v_inf_in) ** 2)
 
-    # Ceiling & Floor (Dirichlet Freestream)
-    u_c, v_c, _ = model(Re_slip, x_ceil, y_ceil)
-    u_f, v_f, _ = model(Re_slip, x_floor, y_floor)
-    loss_slip = torch.mean((u_c - 1.0) ** 2 + v_c ** 2 + (u_f - 1.0) ** 2 + v_f ** 2)
+    # Ceiling & Floor (Dirichlet Freestream, rotated)
+    u_c, v_c, _ = model(alpha_slip, x_ceil, y_ceil)
+    u_f, v_f, _ = model(alpha_slip, x_floor, y_floor)
+    u_inf_s = torch.cos(alpha_slip)
+    v_inf_s = torch.sin(alpha_slip)
+    loss_horizon = torch.mean((u_c - u_inf_s) ** 2 + (v_c - v_inf_s) ** 2 +
+                           (u_f - u_inf_s) ** 2 + (v_f - v_inf_s) ** 2)
 
     # Outlet (Neumann Velocity, Dirichlet Pressure)
     x_out = x_out.clone().requires_grad_(True)
     y_out = y_out.clone().requires_grad_(True)
-    u_o, v_o, p_o = model(Re_out, x_out, y_out)
+    u_o, v_o, p_o = model(alpha_out, x_out, y_out)
 
     u_o_x = torch.autograd.grad(u_o, x_out, torch.ones_like(u_o), create_graph=True)[0]
     v_o_x = torch.autograd.grad(v_o, x_out, torch.ones_like(v_o), create_graph=True)[0]
     loss_out = torch.mean(p_o ** 2 + u_o_x ** 2 + v_o_x ** 2)
 
-    loss_bc = loss_wall + loss_inlet + loss_slip + loss_out
+    loss_bc = loss_wall + loss_inlet + loss_horizon + loss_out
     total_loss = loss_pde + (10.0 * loss_bc)
 
     terms = {"PDE": loss_pde.item(), "Wall": loss_wall.item(),
@@ -267,34 +278,20 @@ def compute_loss(model, Re_coloc, x_coloc, y_coloc,
 
     return total_loss, terms
 
-def sample_re_lhs(n, Re_min, Re_max):
-    log_min = np.log(Re_min)
-    log_max = np.log(Re_max)
-
-    # Create discrete bins
-    bin_edges = torch.linspace(log_min, log_max, steps=n + 1, device=device)
-    bin_widths = bin_edges[1:] - bin_edges[:-1]
-
-    # Sample uniformly within each bin
-    random_offsets = torch.rand(n, device=device) * bin_widths
-    log_re = bin_edges[:-1] + random_offsets
-
-    # Shuffle to randomise which spatial point gets which Re
-    log_re = log_re[torch.randperm(n, device=device)].view(-1, 1)
-
-    return torch.exp(log_re)
-
-def train(m=0.0, p=0.0, t=0.12, Re_min=200, Re_max=2000):
+def train(m=0.0, p=0.0, t=0.12, Re=500.0, alpha_min_deg=-5.0, alpha_max_deg=5.0):
     c = 1.0
     tag = f"{int(m * 100)}{int(p * 10)}{int(t * 100):02d}"
-    print(f"\nTraining PI-DeepONet NACA {tag}, Re range: [{Re_min:.0f}, {Re_max:.0f}]")
+    print(f"\nTraining PI-DeepONet NACA {tag}, alpha range: [{alpha_min_deg:.0f}, {alpha_max_deg:.0f}]")
+
+    alpha_min = np.deg2rad(alpha_min_deg)
+    alpha_max = np.deg2rad(alpha_max_deg)
 
     # Generate static points
     x_bnd, y_bnd, airfoil_poly = generate_naca_polygon(2000, m, p, t, c)
-    x_in, y_in, x_ceil, y_ceil, x_floor, y_floor, x_out, y_out = generate_outer_boundaries(8000)
-    x_coloc, y_coloc = generate_collocation_points(80000, airfoil_poly)
+    x_in, y_in, x_ceil, y_ceil, x_floor, y_floor, x_out, y_out = generate_outer_boundaries(N_BOUNDARY)
+    x_coloc, y_coloc = generate_collocation_points(N_COLLOC, airfoil_poly)
 
-    model = ViscousOperator(Re_min=Re_min, Re_max=Re_max).to(device)
+    model = ViscousOperator(alpha_min_deg=alpha_min_deg, alpha_max_deg=alpha_max_deg, Re=Re).to(device)
     optimiser = torch.optim.Adam(model.parameters(), lr=1e-3)
 
     scheduler = torch.optim.lr_scheduler.CosineAnnealingWarmRestarts(optimiser, T_0=4000, T_mult=2, eta_min=1e-6)
@@ -305,21 +302,21 @@ def train(m=0.0, p=0.0, t=0.12, Re_min=200, Re_max=2000):
     for epoch in range(epochs + 1):
         if (epoch % 100) == 0:
             # Latin hypercube Reynolds sampling
-            Re_coloc = sample_re_lhs(x_coloc.shape[0], Re_min, Re_max)
-            Re_bnd = sample_re_lhs(x_bnd.shape[0], Re_min, Re_max)
-            Re_in = sample_re_lhs(x_in.shape[0], Re_min, Re_max)
-            Re_slip = sample_re_lhs(x_ceil.shape[0], Re_min, Re_max)
-            Re_out = sample_re_lhs(x_out.shape[0], Re_min, Re_max)
+            alpha_coloc = sample_alpha(x_coloc.shape[0], alpha_min, alpha_max)
+            alpha_bnd = sample_alpha(x_bnd.shape[0], alpha_min, alpha_max)
+            alpha_in = sample_alpha(x_in.shape[0], alpha_min, alpha_max)
+            alpha_slip = sample_alpha(x_ceil.shape[0], alpha_min, alpha_max)
+            alpha_out = sample_alpha(x_out.shape[0], alpha_min, alpha_max)
 
         optimiser.zero_grad()
 
         loss, terms = compute_loss(
             model,
-            Re_coloc, x_coloc, y_coloc,
-            Re_in, x_in, y_in,
-            Re_slip, x_ceil, y_ceil, x_floor, y_floor,
-            Re_out, x_out, y_out,
-            Re_bnd, x_bnd, y_bnd
+            alpha_coloc, x_coloc, y_coloc,
+            alpha_in, x_in, y_in,
+            alpha_slip, x_ceil, y_ceil, x_floor, y_floor,
+            alpha_out, x_out, y_out,
+            alpha_bnd, x_bnd, y_bnd
         )
 
         loss.backward()
@@ -341,45 +338,41 @@ def train(m=0.0, p=0.0, t=0.12, Re_min=200, Re_max=2000):
     print("\nEvaluating Final Operator Loss across Re spectrum...")
     model.eval()
 
-    # Create a fixed set of Re values to test
-    test_res = torch.linspace(Re_min, Re_max, steps=6).to(device)
+    # Create a fixed set of alpha values to test
+    test_alphas = torch.linspace(alpha_min, alpha_max, steps=6).to(device)
     total_val_loss = 0.0
-    weight_data = {}
 
-    for val_re in test_res:
-        Re_coloc_val = torch.full((x_coloc.shape[0], 1), val_re.item(), device=device)
-        Re_bnd_val = torch.full((x_bnd.shape[0], 1), val_re.item(), device=device)
-        Re_in_val = torch.full((x_in.shape[0], 1), val_re.item(), device=device)
-        Re_slip_val = torch.full((x_ceil.shape[0], 1), val_re.item(), device=device)
-        Re_out_val = torch.full((x_out.shape[0], 1), val_re.item(), device=device)
+    for val_alpha in test_alphas:
+        alpha_coloc_val = torch.full((x_coloc.shape[0], 1), val_alpha.item(), device=device)
+        alpha_bnd_val = torch.full((x_bnd.shape[0], 1), val_alpha.item(), device=device)
+        alpha_in_val = torch.full((x_in.shape[0], 1), val_alpha.item(), device=device)
+        alpha_slip_val = torch.full((x_ceil.shape[0], 1), val_alpha.item(), device=device)
+        alpha_out_val = torch.full((x_out.shape[0], 1), val_alpha.item(), device=device)
 
         val_loss, val_terms = compute_loss(
             model,
-            Re_coloc_val, x_coloc, y_coloc,
-            Re_in_val, x_in, y_in,
-            Re_slip_val, x_ceil, y_ceil, x_floor, y_floor,
-            Re_out_val, x_out, y_out,
-            Re_bnd_val, x_bnd, y_bnd
+            alpha_coloc_val, x_coloc, y_coloc,
+            alpha_in_val, x_in, y_in,
+            alpha_slip_val, x_ceil, y_ceil, x_floor, y_floor,
+            alpha_out_val, x_out, y_out,
+            alpha_bnd_val, x_bnd, y_bnd
         )
-        print(f"Re = {val_re.item():4.0f} | Loss: {val_loss.item():.6f} | PDE: {val_terms['PDE']:.5f}")
+        print(f"alpha = {np.rad2deg(val_alpha.item()):5.2f} deg | Loss: {val_loss.item():.6f} | "
+              f"PDE: {val_terms['PDE']:.5f}")
         total_val_loss += val_loss.item()
 
-        re_key = f"Re_{int(val_re.item())}"
-
-    print(f"\nAverage Validation Loss across spectrum: {total_val_loss / len(test_res):.6f}")
+    print(f"\nAverage Validation Loss across spectrum: {total_val_loss / len(test_alphas):.6f}")
 
     os.makedirs('data', exist_ok=True)
-    torch.save(model.state_dict(), f'data/viscous_operator_{tag}_Re{int(Re_min)}_{int(Re_max)}.pth')
+    torch.save(model.state_dict(), f'data/aoa_operator_{tag}.pth')
 
-    np.savez(f'data/col oc_points_{tag}_Re{int(Re_min)}_{int(Re_max)}.npz',
+    np.savez(f'data/coloc_points_aoa_{tag}.npz',
              x=x_coloc.detach().cpu().numpy().flatten(),
              y=y_coloc.detach().cpu().numpy().flatten())
 
-    np.savez(f'data/attention_weights_{tag}_Re{int(Re_min)}_{int(Re_max)}.npz', **weight_data)
-
-    np.save('data/loss_history.npy', np.array(loss_history))
+    np.save('data/loss_history_aoa.npy', np.array(loss_history))
 
 if __name__ == "__main__":
-    train(m=0.0, p=0.0, t=0.12, Re_min=200, Re_max=2000)
+    train(m=0.0, p=0.0, t=0.12, Re=500.0, alpha_min_deg=-5.0, alpha_max_deg=5.0)
 
     # train(m=0.02, p=0.4, t=0.12, Re=200.0)
