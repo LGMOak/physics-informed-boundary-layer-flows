@@ -36,7 +36,7 @@ def plot_domain(m=0.0, p=0.0, t=0.12, Re_min=200.0, Re_max=2000, coloc_path=None
                  fontsize=14, fontweight='bold')
 
     for ax, xlim, ylim, title in [
-        (ax1, (-1.6, 5.1), (-1.6, 1.6), 'Full Domain'),
+        (ax1, (-2.1, 5.1), (-3.1, 3.1), 'Full Domain'),
         (ax2, (-0.5, 1.5), (-0.8, 0.8), 'Near-Field Distribution'),
     ]:
         ax.scatter(x_coloc, y_coloc, s=3, c='steelblue', alpha=0.4, label='Interior Collocation')
