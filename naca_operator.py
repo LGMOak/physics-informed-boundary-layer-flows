@@ -9,18 +9,6 @@ device = torch.device("cuda" if torch.cuda.is_available() else
                       "xpu" if torch.xpu.is_available() else "cpu")
 print(f"Training on: {device}")
 
-if device.type == "cuda":
-    N_COLLOC = 80000
-    N_BOUNDARY = 8000
-    EPOCHS = 30000
-    T_0 = 6000
-else:
-    N_COLLOC = 25000
-    N_BOUNDARY = 4000
-    EPOCHS = 6000
-    T_0 = 2000
-
-
 def naca_camber_thickness(x, m, p, t):
     yt = 5 * t * (0.2969 * np.sqrt(x) - 0.1260 * x - 0.3516 * x ** 2 + 0.2843 * x ** 3 - 0.1015 * x ** 4)
     yc = np.zeros_like(x)
@@ -288,25 +276,26 @@ def train(m=0.0, p=0.0, t=0.12, Re=500.0, alpha_min_deg=-5.0, alpha_max_deg=5.0)
 
     # Generate static points
     x_bnd, y_bnd, airfoil_poly = generate_naca_polygon(2000, m, p, t, c)
-    x_in, y_in, x_ceil, y_ceil, x_floor, y_floor, x_out, y_out = generate_outer_boundaries(N_BOUNDARY)
-    x_coloc, y_coloc = generate_collocation_points(N_COLLOC, airfoil_poly)
+    x_in, y_in, x_ceil, y_ceil, x_floor, y_floor, x_out, y_out = generate_outer_boundaries(6000)
+    x_coloc, y_coloc = generate_collocation_points(60000, airfoil_poly)
 
     model = ViscousOperator(alpha_min_deg=alpha_min_deg, alpha_max_deg=alpha_max_deg, Re=Re).to(device)
     optimiser = torch.optim.Adam(model.parameters(), lr=1e-3)
 
     scheduler = torch.optim.lr_scheduler.CosineAnnealingWarmRestarts(optimiser, T_0=4000, T_mult=2, eta_min=1e-6)
     # scheduler = torch.optim.lr_scheduler.ExponentialLR(optimiser, gamma=0.9999)
-    epochs = 60000
+    epochs = 28000
     loss_history = []
 
-    for epoch in range(epochs + 1):
-        if (epoch % 100) == 0:
-            # Latin hypercube Reynolds sampling
-            alpha_coloc = sample_alpha(x_coloc.shape[0], alpha_min, alpha_max)
-            alpha_bnd = sample_alpha(x_bnd.shape[0], alpha_min, alpha_max)
-            alpha_in = sample_alpha(x_in.shape[0], alpha_min, alpha_max)
-            alpha_slip = sample_alpha(x_ceil.shape[0], alpha_min, alpha_max)
-            alpha_out = sample_alpha(x_out.shape[0], alpha_min, alpha_max)
+    for epoch in range(epochs):
+        if (epoch % 5) == 0:
+            current_alpha_val = np.random.uniform(alpha_min, alpha_max)
+
+            alpha_coloc = torch.full((x_coloc.shape[0], 1), current_alpha_val, dtype=torch.float32, device=device)
+            alpha_bnd = torch.full((x_bnd.shape[0], 1), current_alpha_val, dtype=torch.float32, device=device)
+            alpha_in = torch.full((x_in.shape[0], 1), current_alpha_val, dtype=torch.float32, device=device)
+            alpha_slip = torch.full((x_ceil.shape[0], 1), current_alpha_val, dtype=torch.float32, device=device)
+            alpha_out = torch.full((x_out.shape[0], 1), current_alpha_val, dtype=torch.float32, device=device)
 
         optimiser.zero_grad()
 
@@ -339,7 +328,7 @@ def train(m=0.0, p=0.0, t=0.12, Re=500.0, alpha_min_deg=-5.0, alpha_max_deg=5.0)
     model.eval()
 
     # Create a fixed set of alpha values to test
-    test_alphas = torch.linspace(alpha_min, alpha_max, steps=6).to(device)
+    test_alphas = torch.linspace(alpha_min, alpha_max, steps=10).to(device)
     total_val_loss = 0.0
 
     for val_alpha in test_alphas:
