@@ -284,7 +284,7 @@ def train(m=0.0, p=0.0, t=0.12, Re=500.0, alpha_min_deg=-5.0, alpha_max_deg=5.0)
 
     scheduler = torch.optim.lr_scheduler.CosineAnnealingWarmRestarts(optimiser, T_0=4000, T_mult=2, eta_min=1e-6)
     # scheduler = torch.optim.lr_scheduler.ExponentialLR(optimiser, gamma=0.9999)
-    epochs = 28000
+    epochs = 60000
     loss_history = []
 
     for epoch in range(epochs):
