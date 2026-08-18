@@ -278,13 +278,13 @@ def train(m=0.0, p=0.0, t=0.12, Re=200.0):
     scheduler = torch.optim.lr_scheduler.ReduceLROnPlateau(
         optimiser, mode='min', factor=0.5, patience=1500, threshold=1e-4, min_lr=1e-7
     )
-    epochs = 10000
+    epochs = 20000
 
     use_rad = not USE_REJECTION_SAMPLING
-    rad_start_epoch = 5000
-    rad_interval = 500
+    rad_start_epoch = 10000
+    rad_interval = 1000
     n_add_per_rad = 500
-    rad_stop_epoch = 7500
+    rad_stop_epoch = 16000
 
     print("Phase 1: Adam...")
     for epoch in range(epochs + 1):
