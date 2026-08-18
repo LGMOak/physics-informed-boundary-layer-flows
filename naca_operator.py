@@ -302,7 +302,7 @@ def train(m=0.0, p=0.0, t=0.12, Re_min=200, Re_max=2000):
     epochs = 60000
     loss_history = []
 
-    for epoch in range(epochs + 1):
+    for epoch in range(epochs):
         if (epoch % 100) == 0:
             # Latin hypercube Reynolds sampling
             Re_coloc = sample_re_lhs(x_coloc.shape[0], Re_min, Re_max)

@@ -309,7 +309,7 @@ if __name__ == "__main__":
     COLOC_NPZ = f"data/coloc_points_{TAG}_Re{RE_MIN}_{RE_MAX}.npz"
     WEIGHTS_NPZ = f"data/attention_weights_{TAG}_Re{RE_MIN}_{RE_MAX}.npz"
 
-    plot_collocation_weights(COLOC_NPZ, WEIGHTS_NPZ, TAG, m=0.0, p=0.0, t=0.12)
+    # plot_collocation_weights(COLOC_NPZ, WEIGHTS_NPZ, TAG, m=0.0, p=0.0, t=0.12)
 
     plot_field_sweep(MODEL_PATH, re_list=[200, 650, 1100, 1550, 2000], tag=TAG,
                       m=0.0, p=0.0, t=0.12, Re_min=RE_MIN, Re_max=RE_MAX)
