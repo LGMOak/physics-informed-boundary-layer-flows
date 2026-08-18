@@ -9,6 +9,18 @@ device = torch.device("cuda" if torch.cuda.is_available() else
                       "xpu" if torch.xpu.is_available() else "cpu")
 print(f"Training on: {device}")
 
+USE_REJECTION_SAMPLING = True
+
+X_MIN, X_MAX = -2.0, 5.0
+Y_MIN, Y_MAX = -3.0, 3.0
+
+NEAR_BODY_SCALE = 0.25
+WAKE_Y_SCALE = 0.65
+WAKE_X_CENTER = 1.5
+WAKE_X_SCALE = 2.0
+FLOOR_PROB = 0.10
+
+
 def naca_camber_thickness(x, m, p, t):
     yt = 5 * t * (0.2969 * np.sqrt(x) - 0.1260 * x - 0.3516 * x ** 2 + 0.2843 * x ** 3 - 0.1015 * x ** 4)
     yc = np.zeros_like(x)
@@ -44,7 +56,7 @@ def generate_naca_polygon(num_points=600, m=0.0, p=0.0, t=0.12, c=1.0):
     to_tensor = lambda arr: torch.tensor(arr[:-1], dtype=torch.float32).view(-1, 1).to(device)
     return to_tensor(xb), to_tensor(yb), airfoil_poly
 
-def generate_collocation_points(n_points, airfoil_poly, x_min=-1.5, x_max=5.0, y_min=-1.5, y_max=1.5):
+def generate_collocation_points_uniform(n_points, airfoil_poly, x_min=X_MIN, x_max=X_MAX, y_min=Y_MIN, y_max=Y_MAX):
     n_draw = int(n_points * 1.5)
     x = np.random.uniform(x_min, x_max, n_draw)
     y = np.random.uniform(y_min, y_max, n_draw)
@@ -55,7 +67,59 @@ def generate_collocation_points(n_points, airfoil_poly, x_min=-1.5, x_max=5.0, y
     to_tensor = lambda arr: torch.tensor(arr, dtype=torch.float32).view(-1, 1).to(device)
     return to_tensor(x_val), to_tensor(y_val)
 
-def generate_outer_boundaries(n_points=1000, x_min=-1.5, x_max=5.0, y_min=-1.5, y_max=1.5):
+
+def generate_collocation_points_rejection(n_points, airfoil_poly,
+                                          x_min=X_MIN, x_max=X_MAX, y_min=Y_MIN, y_max=Y_MAX,
+                                          near_body_scale=NEAR_BODY_SCALE, wake_y_scale=WAKE_Y_SCALE,
+                                          wake_x_center=WAKE_X_CENTER, wake_x_scale=WAKE_X_SCALE,
+                                          oversample=3.0, max_rounds=25):
+    """Continuous-kernel rejection sampling.
+    accept_prob = max(near_body_kernel, wake_kernel, floor_prob)."""
+    accepted_x, accepted_y = [], []
+    n_have = 0
+    rounds = 0
+
+    while n_have < n_points and rounds < max_rounds:
+        n_draw = int((n_points - n_have) * oversample) + 200
+        x = np.random.uniform(x_min, x_max, n_draw)
+        y = np.random.uniform(y_min, y_max, n_draw)
+        pts = shapely.points(x, y)
+
+        inside_mask = shapely.contains(airfoil_poly, pts)
+        dist = shapely.distance(airfoil_poly, pts)
+
+        near_body_prob = np.exp(-dist / near_body_scale)
+        wake_prob = (np.exp(-np.abs(y) / wake_y_scale) *
+                     np.exp(-((x - wake_x_center) / wake_x_scale) ** 2))
+
+        accept_prob = np.maximum(np.maximum(near_body_prob, wake_prob), FLOOR_PROB)
+
+        u = np.random.uniform(0, 1, n_draw)
+        keep = (~inside_mask) & (u < accept_prob)
+
+        accepted_x.append(x[keep])
+        accepted_y.append(y[keep])
+        n_have += keep.sum()
+        rounds += 1
+
+    x_all = np.concatenate(accepted_x)[:n_points]
+    y_all = np.concatenate(accepted_y)[:n_points]
+
+    if len(x_all) < n_points:
+        raise RuntimeError(
+            f"Only collected {len(x_all)}/{n_points} points after {max_rounds} rounds. "
+            f"Raise oversample or max_rounds, or check floor_prob isn't too low."
+        )
+
+    to_tensor = lambda arr: torch.tensor(arr, dtype=torch.float32).view(-1, 1).to(device)
+    return to_tensor(x_all), to_tensor(y_all)
+
+def generate_collocation_points(n_points, airfoil_poly, **kwargs):
+    if USE_REJECTION_SAMPLING:
+        return generate_collocation_points_rejection(n_points, airfoil_poly, **kwargs)
+    return generate_collocation_points_uniform(n_points, airfoil_poly, **kwargs)
+
+def generate_outer_boundaries(n_points=1000, x_min=X_MIN, x_max=X_MAX, y_min=Y_MIN, y_max=Y_MAX):
     to_tensor = lambda arr: torch.tensor(arr, dtype=torch.float32).view(-1, 1).to(device)
     n = n_points // 4
 
@@ -103,7 +167,6 @@ class ViscousPINN(nn.Module):
         p = 0.0 + raw[:, 2:3]
 
         return u, v, p
-
 
 def compute_pde_residuals(model, x, y):
     x = x.clone().requires_grad_(True)
@@ -198,8 +261,11 @@ def sample_points(model, x_coloc, y_coloc, airfoil_poly, n_add=500, n_candidate_
 
 def train(m=0.0, p=0.0, t=0.12, Re=200.0):
     c = 1.0
+    sampling_tag = "rej" if USE_REJECTION_SAMPLING else "unif"
     tag = f"{int(m * 100)}{int(p * 10)}{int(t * 100):02d}"
-    print(f"\nTraining Viscous NACA {tag}, Re={Re:.0f}")
+    run_tag = f"{tag}_Re{int(Re)}_{sampling_tag}"
+    print(f"\nTraining Viscous NACA {tag}, Re={Re:.0f} | sampling={sampling_tag} "
+          f"| domain=x[{X_MIN},{X_MAX}] y[{Y_MIN},{Y_MAX}]")
 
     # Generate static points
     x_bnd, y_bnd, airfoil_poly = generate_naca_polygon(1000, m, p, t, c)
@@ -212,12 +278,13 @@ def train(m=0.0, p=0.0, t=0.12, Re=200.0):
     scheduler = torch.optim.lr_scheduler.ReduceLROnPlateau(
         optimiser, mode='min', factor=0.5, patience=1500, threshold=1e-4, min_lr=1e-7
     )
-    epochs = 20000
+    epochs = 10000
 
-    rad_start_epoch = 10000
-    rad_interval = 1000
+    use_rad = not USE_REJECTION_SAMPLING
+    rad_start_epoch = 5000
+    rad_interval = 500
     n_add_per_rad = 500
-    rad_stop_epoch = 16000
+    rad_stop_epoch = 7500
 
     print("Phase 1: Adam...")
     for epoch in range(epochs + 1):
@@ -234,7 +301,7 @@ def train(m=0.0, p=0.0, t=0.12, Re=200.0):
                   f"Cont: {terms['Cont']:.5f} | MomX: {terms['MomX']:.5f} | MomY: {terms['MomY']:.5f} | "
                   f"Wall: {terms['Wall']:.5f} | Inlet: {terms['Inlet']:.5f} | Outlet: {terms['Outlet']:.5f}")
 
-        if rad_start_epoch <= epoch <= rad_stop_epoch and epoch % rad_interval == 0:
+        if use_rad and rad_start_epoch <= epoch <= rad_stop_epoch and epoch % rad_interval == 0:
             x_coloc, y_coloc = sample_points(
                 model, x_coloc, y_coloc, airfoil_poly,
                 n_add=n_add_per_rad,
@@ -243,7 +310,7 @@ def train(m=0.0, p=0.0, t=0.12, Re=200.0):
             print(f"RAD Added {n_add_per_rad} high-error points. New dataset size: {x_coloc.shape[0]}")
 
     print("\nPhase 2: L-BFGS...")
-    lbfgs_optim = torch.optim.LBFGS(model.parameters(), lr=0.5, max_iter=1000, line_search_fn="strong_wolfe")
+    lbfgs_optim = torch.optim.LBFGS(model.parameters(), lr=0.5, max_iter=100, line_search_fn="strong_wolfe")
 
     def closure():
         lbfgs_optim.zero_grad()
@@ -264,13 +331,15 @@ def train(m=0.0, p=0.0, t=0.12, Re=200.0):
           f"Inlet: {final_terms['Inlet']:.5f} | Outlet: {final_terms['Outlet']:.5f}")
 
     os.makedirs('data', exist_ok=True)
-    torch.save(model.state_dict(), f'data/viscous_pinn_{tag}_Re{int(Re)}.pth')
+    torch.save(model.state_dict(), f'data/viscous_pinn_{run_tag}.pth')
 
-    np.savez(f'data/coloc_points_{tag}_Re{int(Re)}.npz',
+    np.savez(f'data/coloc_points_{run_tag}.npz',
              x=x_coloc.detach().cpu().numpy().flatten(),
              y=y_coloc.detach().cpu().numpy().flatten())
 
 if __name__ == "__main__":
     train(m=0.0, p=0.0, t=0.12, Re=200.0)
+    USE_REJECTION_SAMPLING = not USE_REJECTION_SAMPLING
+    train(m=0.0, p=0.0, t=0.12, Re=200.0)
 
-    train(m=0.02, p=0.4, t=0.12, Re=200.0)
+    # train(m=0.02, p=0.4, t=0.12, Re=200.0)
