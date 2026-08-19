@@ -14,11 +14,14 @@ USE_REJECTION_SAMPLING = True
 X_MIN, X_MAX = -2.0, 5.0
 Y_MIN, Y_MAX = -3.0, 3.0
 
-NEAR_BODY_SCALE = 0.25
-WAKE_Y_SCALE = 0.65
-WAKE_X_CENTER = 1.5
-WAKE_X_SCALE = 2.0
-FLOOR_PROB = 0.10
+NEAR_BODY_SCALE = 0.3
+WAKE_Y_SCALE = 0.60
+WAKE_X_CENTRE = 1.5
+WAKE_X_SCALE = 3.5
+LE_X_CENTRE = -0.1
+LE_X_SCALE = 2.0
+LE_Y_SCALE = 0.50
+FLOOR_PROB = 0.20
 
 
 def naca_camber_thickness(x, m, p, t):
@@ -71,7 +74,8 @@ def generate_collocation_points_uniform(n_points, airfoil_poly, x_min=X_MIN, x_m
 def generate_collocation_points_rejection(n_points, airfoil_poly,
                                           x_min=X_MIN, x_max=X_MAX, y_min=Y_MIN, y_max=Y_MAX,
                                           near_body_scale=NEAR_BODY_SCALE, wake_y_scale=WAKE_Y_SCALE,
-                                          wake_x_center=WAKE_X_CENTER, wake_x_scale=WAKE_X_SCALE,
+                                          wake_x_centre=WAKE_X_CENTRE, wake_x_scale=WAKE_X_SCALE,
+                                          le_x_centre=LE_X_CENTRE, le_x_scale=LE_X_SCALE, le_y_scale=LE_Y_SCALE,
                                           oversample=3.0, max_rounds=25):
     """Continuous-kernel rejection sampling.
     accept_prob = max(near_body_kernel, wake_kernel, floor_prob)."""
@@ -90,9 +94,11 @@ def generate_collocation_points_rejection(n_points, airfoil_poly,
 
         near_body_prob = np.exp(-dist / near_body_scale)
         wake_prob = (np.exp(-np.abs(y) / wake_y_scale) *
-                     np.exp(-((x - wake_x_center) / wake_x_scale) ** 2))
+                     np.exp(-((x - wake_x_centre) / wake_x_scale) ** 2))
+        le_prob = np.exp(-np.abs(y) / le_y_scale) * np.exp(-((x - le_x_centre) / le_x_scale) ** 2)
 
-        accept_prob = np.maximum(np.maximum(near_body_prob, wake_prob), FLOOR_PROB)
+        combined_features = np.maximum(near_body_prob, np.maximum(wake_prob, le_prob))
+        accept_prob = np.maximum(combined_features, FLOOR_PROB)
 
         u = np.random.uniform(0, 1, n_draw)
         keep = (~inside_mask) & (u < accept_prob)
@@ -270,21 +276,21 @@ def train(m=0.0, p=0.0, t=0.12, Re=200.0):
     # Generate static points
     x_bnd, y_bnd, airfoil_poly = generate_naca_polygon(1000, m, p, t, c)
     x_in, y_in, x_ceil, y_ceil, x_floor, y_floor, x_out, y_out = generate_outer_boundaries(4000)
-    x_coloc, y_coloc = generate_collocation_points(25000, airfoil_poly)
+    x_coloc, y_coloc = generate_collocation_points(55000, airfoil_poly)
 
     model = ViscousPINN(Re=Re, hidden_dim=128, num_layers=6).to(device)
     optimiser = torch.optim.Adam(model.parameters(), lr=1e-3)
 
     scheduler = torch.optim.lr_scheduler.ReduceLROnPlateau(
-        optimiser, mode='min', factor=0.5, patience=1500, threshold=1e-4, min_lr=1e-7
+        optimiser, mode='min', factor=0.5, patience=1500, threshold=1e-4, min_lr=1e-6
     )
     epochs = 20000
 
     use_rad = not USE_REJECTION_SAMPLING
-    rad_start_epoch = 10000
+    rad_start_epoch = 6000
     rad_interval = 1000
-    n_add_per_rad = 500
-    rad_stop_epoch = 16000
+    n_add_per_rad = 1000
+    rad_stop_epoch = 12000
 
     print("Phase 1: Adam...")
     for epoch in range(epochs + 1):

@@ -14,7 +14,7 @@ def plot_domain(m=0.0, p=0.0, t=0.12, Re=200.0, coloc_path=None, show_outer=True
     """
     tag = _tag(m, p, t)
     if coloc_path is None:
-        coloc_path = f'data/coloc_points_{tag}_Re{int(Re)}.npz'
+        coloc_path = f'data/coloc_points_{tag}_Re{int(Re)}_unif.npz'
 
     if not os.path.isfile(coloc_path):
         print(f"No saved points found at {coloc_path}. Run training first!")
@@ -36,7 +36,7 @@ def plot_domain(m=0.0, p=0.0, t=0.12, Re=200.0, coloc_path=None, show_outer=True
                  fontsize=14, fontweight='bold')
 
     for ax, xlim, ylim, title in [
-        (ax1, (-1.6, 5.1), (-1.6, 1.6), 'Full Domain'),
+        (ax1, (-2, 5), (-3, 3), 'Full Domain'),
         (ax2, (-0.5, 1.5), (-0.8, 0.8), 'Near-Field Distribution'),
     ]:
         ax.scatter(x_coloc, y_coloc, s=3, c='steelblue', alpha=0.4, label='Interior Collocation')
@@ -75,4 +75,4 @@ def plot_domain(m=0.0, p=0.0, t=0.12, Re=200.0, coloc_path=None, show_outer=True
 
 if __name__ == "__main__":
     plot_domain(m=0.0, p=0.0, t=0.12, Re=200.0)
-    plot_domain(m=0.02, p=0.4, t=0.12, Re=200.0)
+    # plot_domain(m=0.02, p=0.4, t=0.12, Re=200.0)
