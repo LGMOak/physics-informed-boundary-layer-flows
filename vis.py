@@ -19,94 +19,31 @@ def _airfoil_outline(m, p, t, num_points=600):
     return poly
 
 
-def _draw_airfoil(ax, poly):
-    px, py = poly.exterior.xy
-    ax.plot(px, py, color='black', linewidth=1.0)
-    ax.fill(px, py, color='white', zorder=5)
+def _draw_airfoil(ax, poly, alpha_deg=0.0):
+    px, py = np.array(poly.exterior.xy)
+
+    # Rotate the airfoil to match the wind-tunnel frame
+    theta = np.deg2rad(-alpha_deg)
+    px_rot = px * np.cos(theta) - py * np.sin(theta)
+    py_rot = px * np.sin(theta) + py * np.cos(theta)
+
+    ax.plot(px_rot, py_rot, color='black', linewidth=1.0)
+    ax.fill(px_rot, py_rot, color='white', zorder=5)
 
 
 # ---------------------------------------------------------------------------
-# 1. Collocation weight plots
+# 1. Field sweep across AoA (pure operator output)
 # ---------------------------------------------------------------------------
 
-def plot_collocation_weights(coloc_npz_path, weights_npz_path, tag,
-                              m=0.0, p=0.0, t=0.12,
-                              x_range=(-2, 5.0), y_range=(-3, 3),
-                              clamp_min=0.2, clamp_max=20.0,
-                              save_dir='figures'):
+def plot_field_sweep(model_path, alpha_list, tag, m=0.0, p=0.0, t=0.12,
+                     alpha_min=-5.0, alpha_max=5.0,
+                     x_range=(-2, 5.0), y_range=(-3, 3),
+                     resolution=200, save_dir='figures', rotate_view=True):
     """
-    Scatter the fixed collocation points, colored by their per-point residual
-    weight, one panel per validation Re saved in weights_npz_path.
-
-    These weights are NOT distance- or region-based: they're recomputed each
-    training step from the local PDE residual magnitude at that point
-    (see compute_loss in naca_operator.py), normalized to mean 1 and clamped
-    to [clamp_min, clamp_max]. Any spatial structure you see (e.g. clustering
-    near the foil or wake) is emergent from where the residual is largest,
-    not something enforced directly.
+    Evaluate the trained operator at several AoA values and plot u, v, p fields.
+    If rotate_view is True, it applies a 2D rotation to level the freestream.
     """
-    coloc = np.load(coloc_npz_path)
-    x, y = coloc['x'], coloc['y']
-
-    weights = np.load(weights_npz_path)
-    re_keys = sorted(weights.files, key=lambda k: int(k.split('_')[1]))
-
-    poly = _airfoil_outline(m, p, t)
-
-    n = len(re_keys)
-    fig, axes = plt.subplots(1, n, figsize=(4.5 * n, 4.5), sharex=True, sharey=True)
-    if n == 1:
-        axes = [axes]
-
-    for ax, key in zip(axes, re_keys):
-        w = weights[key]
-        assert w.shape[0] == x.shape[0], (
-            f"Weight array for {key} has {w.shape[0]} points, "
-            f"but collocation set has {x.shape[0]}. Are these from the same run?"
-        )
-        sc = ax.scatter(x, y, c=w, s=1.5, alpha=0.6, cmap='inferno',
-                         norm=LogNorm(vmin=clamp_min, vmax=clamp_max), rasterized=True)
-        _draw_airfoil(ax, poly)
-        ax.set_xlim(*x_range)
-        ax.set_ylim(*y_range)
-        ax.set_aspect('equal')
-        re_val = key.split('_')[1]
-        ax.set_title(f"Re = {re_val}")
-        ax.set_xlabel('$x$')
-
-    axes[0].set_ylabel('$y$')
-    fig.colorbar(sc, ax=axes, location='right', shrink=0.8, label='Residual weight (clamped)')
-
-    os.makedirs(save_dir, exist_ok=True)
-    out_path = f'{save_dir}/coloc_weights_{tag}.png'
-    plt.savefig(out_path, dpi=150, bbox_inches='tight')
-    print(f"Saved {out_path}")
-    plt.show()
-
-    # Quick saturation summary, since W_max/W_min pinned at the clamp bounds
-    # for the whole run in your log is itself worth checking per-Re.
-    for key in re_keys:
-        w = weights[key]
-        frac_hi = np.mean(w >= clamp_max * 0.999)
-        frac_lo = np.mean(w <= clamp_min * 1.001)
-        print(f"{key}: {frac_hi*100:5.2f}% of points pinned at max weight, "
-              f"{frac_lo*100:5.2f}% pinned at min weight")
-
-
-# ---------------------------------------------------------------------------
-# 2. Field sweep across Re (no ground truth, pure operator output)
-# ---------------------------------------------------------------------------
-
-def plot_field_sweep(model_path, re_list, tag, m=0.0, p=0.0, t=0.12,
-                      Re_min=200, Re_max=2000,
-                      x_range=(-2, 5.0), y_range=(-3, 3),
-                      resolution=200, save_dir='figures'):
-    """
-    Evaluate the trained operator at several Re values and plot u, v, p
-    fields side by side, one row per Re. Purely a look at what the operator
-    has learned across the parameter space -- no OpenFOAM comparison.
-    """
-    model = ViscousOperator(Re_min=Re_min, Re_max=Re_max).to(device)
+    model = ViscousOperator(alpha_min_deg=alpha_min, alpha_max_deg=alpha_max).to(device)
     model.load_state_dict(torch.load(model_path, map_location=device))
     model.eval()
 
@@ -123,19 +60,23 @@ def plot_field_sweep(model_path, re_list, tag, m=0.0, p=0.0, t=0.12,
     x_t = torch.tensor(x_flat, dtype=torch.float32).view(-1, 1).to(device)
     y_t = torch.tensor(y_flat, dtype=torch.float32).view(-1, 1).to(device)
 
-    fields_by_re = {}
+    fields_by_alpha = {}
     with torch.no_grad():
-        for re_val in re_list:
-            re_t = torch.full_like(x_t, float(re_val))
-            u, v, p_ = model(re_t, x_t, y_t)
+        for alpha_deg in alpha_list:
+            alpha_rad = np.deg2rad(alpha_deg)
+            alpha_t = torch.full_like(x_t, float(alpha_rad))
+            u, v, p_ = model(alpha_t, x_t, y_t)
+
             U = u.cpu().numpy().reshape(X.shape)
             V = v.cpu().numpy().reshape(X.shape)
             P = p_.cpu().numpy().reshape(X.shape)
+
             for grid in (U, V, P):
                 grid[is_inside] = np.nan
-            fields_by_re[re_val] = (U, V, P)
 
-    n = len(re_list)
+            fields_by_alpha[alpha_deg] = (U, V, P)
+
+    n = len(alpha_list)
     fig, axes = plt.subplots(n, 3, figsize=(15, 4 * n), sharex=True, sharey=True)
     if n == 1:
         axes = axes[None, :]
@@ -145,22 +86,44 @@ def plot_field_sweep(model_path, re_list, tag, m=0.0, p=0.0, t=0.12,
     for ax, title in zip(axes[0], col_titles):
         ax.set_title(title, fontsize=13, fontweight='bold')
 
-    for row, re_val in enumerate(re_list):
-        U, V, P = fields_by_re[re_val]
-        for col, (field, cmap) in enumerate(zip((U, V, P), cmaps)):
+    for row, alpha_deg in enumerate(alpha_list):
+        U, V, P = fields_by_alpha[alpha_deg]
+
+        # Apply viewpoint rotation if requested
+        if rotate_view:
+            theta = np.deg2rad(-alpha_deg)
+            X_plot = X * np.cos(theta) - Y * np.sin(theta)
+            Y_plot = X * np.sin(theta) + Y * np.cos(theta)
+            U_plot = U * np.cos(theta) - V * np.sin(theta)
+            V_plot = U * np.sin(theta) + V * np.cos(theta)
+        else:
+            X_plot, Y_plot = X, Y
+            U_plot, V_plot = U, V
+
+        for col, (field, cmap) in enumerate(zip((U_plot, V_plot, P), cmaps)):
             vmax = np.nanmax(np.abs(field)) if col != 0 else np.nanmax(field)
             vmin = np.nanmin(field) if col == 0 else -vmax
-            cf = axes[row, col].contourf(X, Y, field, levels=50, cmap=cmap, vmin=vmin, vmax=vmax)
+
+            cf = axes[row, col].contourf(X_plot, Y_plot, field, levels=50, cmap=cmap, vmin=vmin, vmax=vmax)
             fig.colorbar(cf, ax=axes[row, col], shrink=0.85)
-            _draw_airfoil(axes[row, col], poly)
+
+            # Rotate airfoil polygon if view is rotated
+            draw_alpha = alpha_deg if rotate_view else 0.0
+            _draw_airfoil(axes[row, col], poly, alpha_deg=draw_alpha)
+
             axes[row, col].set_aspect('equal')
-        axes[row, 0].set_ylabel(f"Re = {re_val:.0f}\n$y$", fontsize=11)
+
+            # Lock the limits so the rotation doesn't warp the axes
+            axes[row, col].set_xlim(*x_range)
+            axes[row, col].set_ylim(*y_range)
+
+        axes[row, 0].set_ylabel(f"AoA = {alpha_deg:.1f}°\n$y$", fontsize=11)
 
     for ax in axes[-1, :]:
         ax.set_xlabel('$x$')
 
     os.makedirs(save_dir, exist_ok=True)
-    out_path = f'{save_dir}/field_sweep_{tag}.png'
+    out_path = f'{save_dir}/field_sweep_aoa_{tag}.png'
     plt.tight_layout()
     plt.savefig(out_path, dpi=150, bbox_inches='tight')
     print(f"Saved {out_path}")
@@ -168,22 +131,17 @@ def plot_field_sweep(model_path, re_list, tag, m=0.0, p=0.0, t=0.12,
 
 
 # ---------------------------------------------------------------------------
-# 3. Operator vs OpenFOAM at a fixed Re (absolute error only)
+# 2. Operator vs OpenFOAM at fixed AoA
 # ---------------------------------------------------------------------------
 
-def compare_foam_and_operator(vtk_path, model_path, Re, tag,
-                               m=0.0, p=0.0, t=0.12,
-                               Re_min=200, Re_max=2000,
-                               resolution=200,
-                               x_range=(-2, 5.0), y_range=(-3, 3),
-                               save_dir='figures'):
+def compare_foam_and_operator(vtk_path, model_path, test_alpha_deg, tag,
+                              m=0.0, p=0.0, t=0.12,
+                              alpha_min=-5.0, alpha_max=5.0,
+                              resolution=200,
+                              x_range=(-2, 5.0), y_range=(-3, 3),
+                              save_dir='figures'):
     """
-    Same structure as vis.py's compare_foam_and_pinn, but for the operator:
-    the model takes (Re, x, y) instead of (x, y), so Re is fixed to a single
-    value and broadcast across the grid. Absolute error only -- relative
-    error is dropped here since v and p both cross zero across the domain,
-    which makes relative error singular in exactly the wrong places rather
-    than informative.
+    Compare against the OpenFOAM baseline at a fixed angle (0 degrees).
     """
     print("Loading OpenFOAM VTK data...")
     mesh = pv.read(vtk_path)
@@ -194,7 +152,7 @@ def compare_foam_and_operator(vtk_path, model_path, Re, tag,
     p_foam_data = mesh.cell_data['p']
 
     print("Loading operator model...")
-    model = ViscousOperator(Re_min=Re_min, Re_max=Re_max).to(device)
+    model = ViscousOperator(alpha_min_deg=alpha_min, alpha_max_deg=alpha_max).to(device)
     model.load_state_dict(torch.load(model_path, map_location=device))
     model.eval()
 
@@ -208,14 +166,16 @@ def compare_foam_and_operator(vtk_path, model_path, Re, tag,
     V_foam_grid = griddata(points, v_foam_data, (X, Y), method='linear')
     P_foam_grid = griddata(points, p_foam_data, (X, Y), method='linear')
 
-    print(f"Evaluating operator at Re={Re} on grid...")
+    print(f"Evaluating operator at AoA={test_alpha_deg} on grid...")
     x_flat, y_flat = X.flatten(), Y.flatten()
     x_t = torch.tensor(x_flat, dtype=torch.float32).view(-1, 1).to(device)
     y_t = torch.tensor(y_flat, dtype=torch.float32).view(-1, 1).to(device)
-    re_t = torch.full_like(x_t, float(Re))
+
+    alpha_rad = np.deg2rad(test_alpha_deg)
+    alpha_t = torch.full_like(x_t, float(alpha_rad))
 
     with torch.no_grad():
-        u_pred, v_pred, p_pred = model(re_t, x_t, y_t)
+        u_pred, v_pred, p_pred = model(alpha_t, x_t, y_t)
 
     U_pred_grid = u_pred.cpu().numpy().reshape(X.shape)
     V_pred_grid = v_pred.cpu().numpy().reshape(X.shape)
@@ -239,44 +199,25 @@ def compare_foam_and_operator(vtk_path, model_path, Re, tag,
     poly_x, poly_y = poly.exterior.xy
 
     fig, axes = plt.subplots(3, 3, figsize=(15, 12), sharex=True, sharey=True)
-    for ax, col in zip(axes[0], ['OpenFOAM (Truth)', f'Operator (Re={Re:.0f})', 'Abs. Error']):
+    for ax, col in zip(axes[0], ['OpenFOAM (Truth)', f'Operator (AoA={test_alpha_deg:.0f}°)', 'Abs. Error']):
         ax.set_title(col, fontsize=14, fontweight='bold')
 
     for i, (foam, pred, err, title, cmap) in enumerate(fields):
         vmin = np.nanmin([foam, pred])
         vmax = np.nanmax([foam, pred])
-        # Explicit level boundaries, not an integer count. With `levels=50`,
-        # contourf computes the actual bands from each field's own data
-        # range rather than from vmin/vmax, so truth and prediction (which
-        # don't have identical min/max) get different discretizations even
-        # though they nominally share a colorbar. Pinning levels to the
-        # shared range fixes that.
         field_levels = np.linspace(vmin, vmax, 51)
 
         axes[i, 0].contourf(X, Y, foam, levels=field_levels, cmap=cmap, vmin=vmin, vmax=vmax, extend='both')
         axes[i, 0].set_ylabel(title + '\n$y$', fontsize=12)
 
         cf1 = axes[i, 1].contourf(X, Y, pred, levels=field_levels, cmap=cmap, vmin=vmin, vmax=vmax, extend='both')
-        # Attach to the single prediction axis, not a two-axis span -- passing
-        # a multi-axes list here is what was rendering as an inset overlay
-        # instead of a clean side colorbar.
         cb1 = fig.colorbar(cf1, ax=axes[i, 1], location='right', shrink=0.8)
         cb1.ax.yaxis.set_major_formatter(FormatStrFormatter('%.3f'))
 
-        # Same fix for the error panel, and it matters more here: a handful
-        # of severe outlier pixels (e.g. griddata extrapolation at the domain
-        # edges) can push the *real* data max far above the 99th-percentile
-        # cap. With an integer `levels`, contourf builds its bands from that
-        # real max, so almost all 50 levels end up describing values above
-        # your intended vmax -- the entire region you actually care about
-        # (below the cap) can collapse into one or two flat color blocks.
-        # That's what was producing the blocky, banded look in the pressure
-        # panel. `extend='max'` sends anything above err_vmax to a distinct
-        # "over" color instead of silently lumping it into the top band.
         err_vmax = np.nanpercentile(err, 99)
         err_levels = np.linspace(0, err_vmax, 51)
         cf2 = axes[i, 2].contourf(X, Y, err, levels=err_levels, cmap='inferno',
-                                   vmin=0, vmax=err_vmax, extend='max')
+                                  vmin=0, vmax=err_vmax, extend='max')
         cb2 = fig.colorbar(cf2, ax=axes[i, 2], location='right', shrink=0.8, label='Abs. Error')
         cb2.ax.yaxis.set_major_formatter(FormatStrFormatter('%.4f'))
 
@@ -289,7 +230,7 @@ def compare_foam_and_operator(vtk_path, model_path, Re, tag,
         ax.set_xlabel('$x$', fontsize=12)
 
     os.makedirs(save_dir, exist_ok=True)
-    out_path = f'{save_dir}/operator_vs_foam_{tag}_Re{int(Re)}.png'
+    out_path = f'{save_dir}/operator_vs_foam_aoa_{tag}_a{int(test_alpha_deg)}.png'
     plt.tight_layout()
     plt.savefig(out_path, dpi=150, bbox_inches='tight')
     print(f"Saved {out_path}")
@@ -304,22 +245,21 @@ def compare_foam_and_operator(vtk_path, model_path, Re, tag,
 
 if __name__ == "__main__":
     TAG = "0012"
-    RE_MIN, RE_MAX = 200, 2000
-    MODEL_PATH = f"data/viscous_operator_{TAG}_Re{RE_MIN}_{RE_MAX}.pth"
-    COLOC_NPZ = f"data/coloc_points_{TAG}_Re{RE_MIN}_{RE_MAX}.npz"
-    WEIGHTS_NPZ = f"data/attention_weights_{TAG}_Re{RE_MIN}_{RE_MAX}.npz"
+    ALPHA_MIN, ALPHA_MAX = -5.0, 5.0
+    MODEL_PATH = f"data/aoa_operator_0012.pth"
 
-    plot_collocation_weights(COLOC_NPZ, WEIGHTS_NPZ, TAG, m=0.0, p=0.0, t=0.12)
-
-    plot_field_sweep(MODEL_PATH, re_list=[200, 650, 1100, 1550, 2000], tag=TAG,
-                      m=0.0, p=0.0, t=0.12, Re_min=RE_MIN, Re_max=RE_MAX)
+    # Sweep angles from -5 to 5. Set rotate_view=False if you want to see the
+    # airfoil fixed and velocity changing angles instead.
+    plot_field_sweep(MODEL_PATH, alpha_list=[-5.0, 0.0, 5.0], tag=TAG,
+                     m=0.0, p=0.0, t=0.12, alpha_min=ALPHA_MIN, alpha_max=ALPHA_MAX,
+                     rotate_view=True)
 
     compare_foam_and_operator(
         vtk_path="data/openfoam_naca_case_1235.vtk",
         model_path=MODEL_PATH,
-        Re=200.0,
+        test_alpha_deg=0.0,  # Compare only against the AoA=0 OpenFOAM data you have
         tag=TAG,
         m=0.0, p=0.0, t=0.12,
-        Re_min=RE_MIN, Re_max=RE_MAX,
+        alpha_min=ALPHA_MIN, alpha_max=ALPHA_MAX,
         resolution=250,
     )

@@ -14,7 +14,7 @@ def plot_domain(m=0.0, p=0.0, t=0.12, Re_min=200.0, Re_max=2000, coloc_path=None
     """
     tag = _tag(m, p, t)
     if coloc_path is None:
-        coloc_path = f'data/coloc_points_{tag}_Re{int(Re_min)}_{int(Re_max)}.npz'
+        coloc_path = f'data/coloc_points_aoa_{tag}.npz'
 
     if not os.path.isfile(coloc_path):
         print(f"No saved points found at {coloc_path}. Run training first!")
