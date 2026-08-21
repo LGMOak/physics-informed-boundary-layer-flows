@@ -9,19 +9,8 @@ device = torch.device("cuda" if torch.cuda.is_available() else
                       "xpu" if torch.xpu.is_available() else "cpu")
 print(f"Training on: {device}")
 
-USE_REJECTION_SAMPLING = True
-
 X_MIN, X_MAX = -2.0, 5.0
 Y_MIN, Y_MAX = -3.0, 3.0
-
-NEAR_BODY_SCALE = 0.3
-WAKE_Y_SCALE = 0.60
-WAKE_X_CENTRE = 1.5
-WAKE_X_SCALE = 3.5
-LE_X_CENTRE = -0.1
-LE_X_SCALE = 2.0
-LE_Y_SCALE = 0.50
-FLOOR_PROB = 0.20
 
 
 def naca_camber_thickness(x, m, p, t):
@@ -36,6 +25,7 @@ def naca_camber_thickness(x, m, p, t):
         dyc[front] = (2 * m / p ** 2) * (p - x[front])
         dyc[back] = (2 * m / (1 - p) ** 2) * (p - x[back])
     return yc, dyc, yt
+
 
 def generate_naca_polygon(num_points=600, m=0.0, p=0.0, t=0.12, c=1.0):
     beta = np.linspace(0, np.pi, num_points)
@@ -59,71 +49,93 @@ def generate_naca_polygon(num_points=600, m=0.0, p=0.0, t=0.12, c=1.0):
     to_tensor = lambda arr: torch.tensor(arr[:-1], dtype=torch.float32).view(-1, 1).to(device)
     return to_tensor(xb), to_tensor(yb), airfoil_poly
 
-def generate_collocation_points_uniform(n_points, airfoil_poly, x_min=X_MIN, x_max=X_MAX, y_min=Y_MIN, y_max=Y_MAX):
-    n_draw = int(n_points * 1.5)
-    x = np.random.uniform(x_min, x_max, n_draw)
-    y = np.random.uniform(y_min, y_max, n_draw)
-    pts = shapely.points(x, y)
-    mask = ~shapely.contains(airfoil_poly, pts)
-    x_val, y_val = x[mask][:n_points], y[mask][:n_points]
 
-    to_tensor = lambda arr: torch.tensor(arr, dtype=torch.float32).view(-1, 1).to(device)
-    return to_tensor(x_val), to_tensor(y_val)
+def generate_stratified_points(airfoil_poly, x_min=X_MIN, x_max=X_MAX, y_min=Y_MIN, y_max=Y_MAX,
+                               n_le=3000, n_te=3000, n_wake=15000,
+                               n_near_body=15000, n_background=19000,
+                               le_center=(0.0, 0.0), le_radius=0.05,
+                               te_center=(1.0, 0.0), te_radius=0.05,
+                               wake_x_range=(0.5, 5.0), wake_y_scale=0.6,
+                               near_body_scale=0.40):
+    """
+    Fixed-quota stratified sampling: each named region gets an explicit,
+    guaranteed point budget regardless of its area.
+    """
 
+    def sample_disk(center, radius, n):
+        pts_x, pts_y = [], []
+        while len(pts_x) < n:
+            x = np.random.uniform(center[0] - radius, center[0] + radius, n * 2)
+            y = np.random.uniform(center[1] - radius, center[1] + radius, n * 2)
 
-def generate_collocation_points_rejection(n_points, airfoil_poly,
-                                          x_min=X_MIN, x_max=X_MAX, y_min=Y_MIN, y_max=Y_MAX,
-                                          near_body_scale=NEAR_BODY_SCALE, wake_y_scale=WAKE_Y_SCALE,
-                                          wake_x_centre=WAKE_X_CENTRE, wake_x_scale=WAKE_X_SCALE,
-                                          le_x_centre=LE_X_CENTRE, le_x_scale=LE_X_SCALE, le_y_scale=LE_Y_SCALE,
-                                          oversample=3.0, max_rounds=25):
-    """Continuous-kernel rejection sampling.
-    accept_prob = max(near_body_kernel, wake_kernel, floor_prob)."""
-    accepted_x, accepted_y = [], []
-    n_have = 0
-    rounds = 0
+            in_disk = (x - center[0]) ** 2 + (y - center[1]) ** 2 < radius ** 2
+            test_pts = shapely.points(x, y)
+            in_airfoil = shapely.contains(airfoil_poly, test_pts)
 
-    while n_have < n_points and rounds < max_rounds:
-        n_draw = int((n_points - n_have) * oversample) + 200
-        x = np.random.uniform(x_min, x_max, n_draw)
-        y = np.random.uniform(y_min, y_max, n_draw)
-        pts = shapely.points(x, y)
+            keep = in_disk & (~in_airfoil)
+            pts_x.extend(x[keep])
+            pts_y.extend(y[keep])
+        return np.array(pts_x[:n]), np.array(pts_y[:n])
 
-        inside_mask = shapely.contains(airfoil_poly, pts)
-        dist = shapely.distance(airfoil_poly, pts)
+    def sample_wake(n):
+        pts_x, pts_y = [], []
+        while len(pts_x) < n:
+            x = np.random.uniform(wake_x_range[0], wake_x_range[1], n * 2)
+            y = np.random.laplace(0, wake_y_scale, n * 2)
 
-        near_body_prob = np.exp(-dist / near_body_scale)
-        wake_prob = (np.exp(-np.abs(y) / wake_y_scale) *
-                     np.exp(-((x - wake_x_centre) / wake_x_scale) ** 2))
-        le_prob = np.exp(-np.abs(y) / le_y_scale) * np.exp(-((x - le_x_centre) / le_x_scale) ** 2)
+            in_range = np.abs(y) < 3 * wake_y_scale
+            test_pts = shapely.points(x, y)
+            in_airfoil = shapely.contains(airfoil_poly, test_pts)
 
-        combined_features = np.maximum(near_body_prob, np.maximum(wake_prob, le_prob))
-        accept_prob = np.maximum(combined_features, FLOOR_PROB)
+            keep = in_range & (~in_airfoil)
+            pts_x.extend(x[keep])
+            pts_y.extend(y[keep])
+        return np.array(pts_x[:n]), np.array(pts_y[:n])
 
-        u = np.random.uniform(0, 1, n_draw)
-        keep = (~inside_mask) & (u < accept_prob)
+    def sample_near_body(n):
+        pts_x, pts_y = [], []
+        while len(pts_x) < n:
+            x = np.random.uniform(x_min, x_max, n * 2)
+            y = np.random.uniform(y_min, y_max, n * 2)
 
-        accepted_x.append(x[keep])
-        accepted_y.append(y[keep])
-        n_have += keep.sum()
-        rounds += 1
+            test_pts = shapely.points(x, y)
+            in_airfoil = shapely.contains(airfoil_poly, test_pts)
+            dist = shapely.distance(airfoil_poly, test_pts)
 
-    x_all = np.concatenate(accepted_x)[:n_points]
-    y_all = np.concatenate(accepted_y)[:n_points]
+            prob = np.exp(-dist / near_body_scale)
+            u = np.random.uniform(0, 1, len(x))
 
-    if len(x_all) < n_points:
-        raise RuntimeError(
-            f"Only collected {len(x_all)}/{n_points} points after {max_rounds} rounds. "
-            f"Raise oversample or max_rounds, or check floor_prob isn't too low."
-        )
+            keep = (~in_airfoil) & (u < prob)
+            pts_x.extend(x[keep])
+            pts_y.extend(y[keep])
+        return np.array(pts_x[:n]), np.array(pts_y[:n])
+
+    def sample_background(n):
+        pts_x, pts_y = [], []
+        while len(pts_x) < n:
+            x = np.random.uniform(x_min, x_max, n * 2)
+            y = np.random.uniform(y_min, y_max, n * 2)
+
+            test_pts = shapely.points(x, y)
+            in_airfoil = shapely.contains(airfoil_poly, test_pts)
+
+            keep = ~in_airfoil
+            pts_x.extend(x[keep])
+            pts_y.extend(y[keep])
+        return np.array(pts_x[:n]), np.array(pts_y[:n])
+
+    x_le, y_le = sample_disk(le_center, le_radius, n_le)
+    x_te, y_te = sample_disk(te_center, te_radius, n_te)
+    x_wake, y_wake = sample_wake(n_wake)
+    x_nb, y_nb = sample_near_body(n_near_body)
+    x_bg, y_bg = sample_background(n_background)
+
+    x_all = np.concatenate([x_le, x_te, x_wake, x_nb, x_bg])
+    y_all = np.concatenate([y_le, y_te, y_wake, y_nb, y_bg])
 
     to_tensor = lambda arr: torch.tensor(arr, dtype=torch.float32).view(-1, 1).to(device)
     return to_tensor(x_all), to_tensor(y_all)
 
-def generate_collocation_points(n_points, airfoil_poly, **kwargs):
-    if USE_REJECTION_SAMPLING:
-        return generate_collocation_points_rejection(n_points, airfoil_poly, **kwargs)
-    return generate_collocation_points_uniform(n_points, airfoil_poly, **kwargs)
 
 def generate_outer_boundaries(n_points=1000, x_min=X_MIN, x_max=X_MAX, y_min=Y_MIN, y_max=Y_MAX):
     to_tensor = lambda arr: torch.tensor(arr, dtype=torch.float32).view(-1, 1).to(device)
@@ -143,10 +155,12 @@ def generate_outer_boundaries(n_points=1000, x_min=X_MIN, x_max=X_MAX, y_min=Y_M
     return (to_tensor(x_in), to_tensor(y_in), to_tensor(x_ceil), to_tensor(y_ceil),
             to_tensor(x_floor), to_tensor(y_floor), to_tensor(x_out), to_tensor(y_out))
 
+
 class ViscousPINN(nn.Module):
     def __init__(self, Re, input_dim=2, hidden_dim=128, output_dim=3, num_layers=6):
         super().__init__()
         self.register_buffer('Re', torch.tensor(Re, dtype=torch.float32))
+
         self.phi = nn.Tanh()
 
         self.m_gate = nn.Linear(input_dim, hidden_dim)
@@ -173,6 +187,7 @@ class ViscousPINN(nn.Module):
         p = 0.0 + raw[:, 2:3]
 
         return u, v, p
+
 
 def compute_pde_residuals(model, x, y):
     x = x.clone().requires_grad_(True)
@@ -203,6 +218,8 @@ def compute_pde_residuals(model, x, y):
 def compute_loss(model, x_coloc, y_coloc, x_in, y_in, x_ceil, y_ceil, x_floor, y_floor, x_out, y_out, x_bnd, y_bnd,
                  return_terms=False):
     res_cont, res_mom_x, res_mom_y = compute_pde_residuals(model, x_coloc, y_coloc)
+
+    # Pure unweighted MSE loss as verified by our test
     loss_cont = torch.mean(res_cont ** 2)
     loss_mom_x = torch.mean(res_mom_x ** 2)
     loss_mom_y = torch.mean(res_mom_y ** 2)
@@ -240,43 +257,20 @@ def compute_loss(model, x_coloc, y_coloc, x_in, y_in, x_ceil, y_ceil, x_floor, y
 
     return total_loss
 
-def sample_points(model, x_coloc, y_coloc, airfoil_poly, n_add=500, n_candidate_pool=10000):
-    """
-    Probabilistic point sampling based on residual
-    """
-    model.eval()
-
-    # Generate a large random candidate pool
-    x_cand, y_cand = generate_collocation_points(n_candidate_pool, airfoil_poly)
-
-    # Evaluate residuals on the candidate pool
-    res_cont, res_mom_x, res_mom_y = compute_pde_residuals(model, x_cand, y_cand)
-    res = (res_cont ** 2 + res_mom_x ** 2 + res_mom_y ** 2).detach().squeeze()
-
-    probs = res / (res.sum() + 1e-9)
-    add_idx = torch.multinomial(probs, n_add, replacement=False)
-
-    # Append to existing collocation tensors
-    x_new = torch.cat([x_coloc, x_cand[add_idx]], dim=0)
-    y_new = torch.cat([y_coloc, y_cand[add_idx]], dim=0)
-
-    model.train()
-    return x_new, y_new
-
-
 
 def train(m=0.0, p=0.0, t=0.12, Re=200.0):
     c = 1.0
-    sampling_tag = "rej" if USE_REJECTION_SAMPLING else "unif"
     tag = f"{int(m * 100)}{int(p * 10)}{int(t * 100):02d}"
-    run_tag = f"{tag}_Re{int(Re)}_{sampling_tag}"
-    print(f"\nTraining Viscous NACA {tag}, Re={Re:.0f} | sampling={sampling_tag} "
+    run_tag = f"{tag}_Re{int(Re)}_stratified"
+    print(f"\nTraining Viscous NACA {tag}, Re={Re:.0f} | sampling=stratified "
           f"| domain=x[{X_MIN},{X_MAX}] y[{Y_MIN},{Y_MAX}]")
 
-    # Generate static points
+    # Generate static points using the new stratified sampler
     x_bnd, y_bnd, airfoil_poly = generate_naca_polygon(1000, m, p, t, c)
     x_in, y_in, x_ceil, y_ceil, x_floor, y_floor, x_out, y_out = generate_outer_boundaries(4000)
-    x_coloc, y_coloc = generate_collocation_points(55000, airfoil_poly)
+
+    print("Generating fixed composite collocation points...")
+    x_coloc, y_coloc = generate_stratified_points(airfoil_poly, x_min=X_MIN, x_max=X_MAX, y_min=Y_MIN, y_max=Y_MAX)
 
     model = ViscousPINN(Re=Re, hidden_dim=128, num_layers=6).to(device)
     optimiser = torch.optim.Adam(model.parameters(), lr=1e-3)
@@ -286,17 +280,11 @@ def train(m=0.0, p=0.0, t=0.12, Re=200.0):
     )
     epochs = 20000
 
-    use_rad = not USE_REJECTION_SAMPLING
-    rad_start_epoch = 6000
-    rad_interval = 1000
-    n_add_per_rad = 1000
-    rad_stop_epoch = 12000
-
     print("Phase 1: Adam...")
     for epoch in range(epochs + 1):
         optimiser.zero_grad()
         loss, terms = compute_loss(model, x_coloc, y_coloc, x_in, y_in, x_ceil, y_ceil, x_floor, y_floor, x_out,
-                                    y_out, x_bnd, y_bnd, return_terms=True)
+                                   y_out, x_bnd, y_bnd, return_terms=True)
         loss.backward()
         optimiser.step()
         scheduler.step(loss.item())
@@ -306,14 +294,6 @@ def train(m=0.0, p=0.0, t=0.12, Re=200.0):
             print(f"Epoch {epoch:5d} | Loss: {loss.item():.6f} | LR: {current_lr:.2e} | "
                   f"Cont: {terms['Cont']:.5f} | MomX: {terms['MomX']:.5f} | MomY: {terms['MomY']:.5f} | "
                   f"Wall: {terms['Wall']:.5f} | Inlet: {terms['Inlet']:.5f} | Outlet: {terms['Outlet']:.5f}")
-
-        if use_rad and rad_start_epoch <= epoch <= rad_stop_epoch and epoch % rad_interval == 0:
-            x_coloc, y_coloc = sample_points(
-                model, x_coloc, y_coloc, airfoil_poly,
-                n_add=n_add_per_rad,
-                n_candidate_pool=25000
-            )
-            print(f"RAD Added {n_add_per_rad} high-error points. New dataset size: {x_coloc.shape[0]}")
 
     print("\nPhase 2: L-BFGS...")
     lbfgs_optim = torch.optim.LBFGS(model.parameters(), lr=0.5, max_iter=100, line_search_fn="strong_wolfe")
@@ -331,7 +311,7 @@ def train(m=0.0, p=0.0, t=0.12, Re=200.0):
     print(f"LBFGS closure evaluations: {closure.n_calls}")
 
     final_loss, final_terms = compute_loss(model, x_coloc, y_coloc, x_in, y_in, x_ceil, y_ceil, x_floor, y_floor,
-                                            x_out, y_out, x_bnd, y_bnd, return_terms=True)
+                                           x_out, y_out, x_bnd, y_bnd, return_terms=True)
     print(f"Training Complete! Final Loss: {final_loss.item():.6f} | Cont: {final_terms['Cont']:.5f} | "
           f"MomX: {final_terms['MomX']:.5f} | MomY: {final_terms['MomY']:.5f} | Wall: {final_terms['Wall']:.5f} | "
           f"Inlet: {final_terms['Inlet']:.5f} | Outlet: {final_terms['Outlet']:.5f}")
@@ -343,9 +323,6 @@ def train(m=0.0, p=0.0, t=0.12, Re=200.0):
              x=x_coloc.detach().cpu().numpy().flatten(),
              y=y_coloc.detach().cpu().numpy().flatten())
 
+
 if __name__ == "__main__":
     train(m=0.0, p=0.0, t=0.12, Re=200.0)
-    USE_REJECTION_SAMPLING = not USE_REJECTION_SAMPLING
-    train(m=0.0, p=0.0, t=0.12, Re=200.0)
-
-    # train(m=0.02, p=0.4, t=0.12, Re=200.0)

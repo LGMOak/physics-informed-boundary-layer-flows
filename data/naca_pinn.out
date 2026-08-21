@@ -1,104 +1,50 @@
 Training on: cuda
 
-Training Viscous NACA 0012, Re=200 | sampling=rej | domain=x[-2.0,5.0] y[-3.0,3.0]
+Training Viscous NACA 0012, Re=200 | sampling=stratified | domain=x[-2.0,5.0] y[-3.0,3.0]
+Generating fixed composite collocation points...
 Phase 1: Adam...
-Epoch     0 | Loss: 26.582615 | LR: 1.00e-03 | Cont: 0.06665 | MomX: 0.04645 | MomY: 0.08102 | Wall: 1.53155 | Inlet: 0.11700 | Outlet: 0.06311
-Epoch   500 | Loss: 0.016883 | LR: 1.00e-03 | Cont: 0.01227 | MomX: 0.00132 | MomY: 0.00193 | Wall: 0.00010 | Inlet: 0.00002 | Outlet: 0.00001
-Epoch  1000 | Loss: 0.042362 | LR: 1.00e-03 | Cont: 0.00744 | MomX: 0.00184 | MomY: 0.00219 | Wall: 0.00008 | Inlet: 0.00044 | Outlet: 0.00005
-Epoch  1500 | Loss: 0.008973 | LR: 1.00e-03 | Cont: 0.00479 | MomX: 0.00195 | MomY: 0.00178 | Wall: 0.00003 | Inlet: 0.00001 | Outlet: 0.00000
-Epoch  2000 | Loss: 0.007383 | LR: 1.00e-03 | Cont: 0.00316 | MomX: 0.00200 | MomY: 0.00133 | Wall: 0.00001 | Inlet: 0.00002 | Outlet: 0.00000
-Epoch  2500 | Loss: 0.005038 | LR: 1.00e-03 | Cont: 0.00193 | MomX: 0.00197 | MomY: 0.00099 | Wall: 0.00001 | Inlet: 0.00001 | Outlet: 0.00000
-Epoch  3000 | Loss: 0.007148 | LR: 1.00e-03 | Cont: 0.00122 | MomX: 0.00191 | MomY: 0.00073 | Wall: 0.00001 | Inlet: 0.00007 | Outlet: 0.00000
-Epoch  3500 | Loss: 0.005889 | LR: 1.00e-03 | Cont: 0.00100 | MomX: 0.00192 | MomY: 0.00057 | Wall: 0.00001 | Inlet: 0.00006 | Outlet: 0.00000
-Epoch  4000 | Loss: 0.009204 | LR: 1.00e-03 | Cont: 0.00078 | MomX: 0.00191 | MomY: 0.00047 | Wall: 0.00001 | Inlet: 0.00021 | Outlet: 0.00001
-Epoch  4500 | Loss: 0.004120 | LR: 1.00e-03 | Cont: 0.00078 | MomX: 0.00192 | MomY: 0.00041 | Wall: 0.00001 | Inlet: 0.00002 | Outlet: 0.00005
-Epoch  5000 | Loss: 0.003126 | LR: 1.00e-03 | Cont: 0.00072 | MomX: 0.00188 | MomY: 0.00038 | Wall: 0.00001 | Inlet: 0.00001 | Outlet: 0.00000
-Epoch  5500 | Loss: 0.003038 | LR: 1.00e-03 | Cont: 0.00070 | MomX: 0.00183 | MomY: 0.00036 | Wall: 0.00001 | Inlet: 0.00000 | Outlet: 0.00000
-Epoch  6000 | Loss: 0.003814 | LR: 1.00e-03 | Cont: 0.00071 | MomX: 0.00178 | MomY: 0.00033 | Wall: 0.00001 | Inlet: 0.00001 | Outlet: 0.00000
-Epoch  6500 | Loss: 0.003217 | LR: 1.00e-03 | Cont: 0.00066 | MomX: 0.00171 | MomY: 0.00031 | Wall: 0.00001 | Inlet: 0.00001 | Outlet: 0.00002
-Epoch  7000 | Loss: 0.003905 | LR: 1.00e-03 | Cont: 0.00058 | MomX: 0.00162 | MomY: 0.00030 | Wall: 0.00001 | Inlet: 0.00002 | Outlet: 0.00006
-Epoch  7500 | Loss: 0.002825 | LR: 1.00e-03 | Cont: 0.00061 | MomX: 0.00154 | MomY: 0.00028 | Wall: 0.00001 | Inlet: 0.00001 | Outlet: 0.00001
-Epoch  8000 | Loss: 0.002464 | LR: 1.00e-03 | Cont: 0.00052 | MomX: 0.00144 | MomY: 0.00026 | Wall: 0.00001 | Inlet: 0.00001 | Outlet: 0.00000
-Epoch  8500 | Loss: 0.002480 | LR: 1.00e-03 | Cont: 0.00049 | MomX: 0.00135 | MomY: 0.00025 | Wall: 0.00000 | Inlet: 0.00001 | Outlet: 0.00001
-Epoch  9000 | Loss: 0.002054 | LR: 1.00e-03 | Cont: 0.00042 | MomX: 0.00126 | MomY: 0.00023 | Wall: 0.00000 | Inlet: 0.00001 | Outlet: 0.00000
-Epoch  9500 | Loss: 0.002284 | LR: 1.00e-03 | Cont: 0.00035 | MomX: 0.00114 | MomY: 0.00021 | Wall: 0.00003 | Inlet: 0.00001 | Outlet: 0.00001
-Epoch 10000 | Loss: 0.003154 | LR: 1.00e-03 | Cont: 0.00032 | MomX: 0.00096 | MomY: 0.00019 | Wall: 0.00014 | Inlet: 0.00001 | Outlet: 0.00000
-Epoch 10500 | Loss: 0.001296 | LR: 1.00e-03 | Cont: 0.00025 | MomX: 0.00077 | MomY: 0.00015 | Wall: 0.00000 | Inlet: 0.00000 | Outlet: 0.00000
-Epoch 11000 | Loss: 0.001012 | LR: 1.00e-03 | Cont: 0.00019 | MomX: 0.00061 | MomY: 0.00011 | Wall: 0.00000 | Inlet: 0.00000 | Outlet: 0.00000
-Epoch 11500 | Loss: 0.001293 | LR: 1.00e-03 | Cont: 0.00015 | MomX: 0.00048 | MomY: 0.00009 | Wall: 0.00001 | Inlet: 0.00001 | Outlet: 0.00000
-Epoch 12000 | Loss: 0.001740 | LR: 1.00e-03 | Cont: 0.00010 | MomX: 0.00038 | MomY: 0.00007 | Wall: 0.00003 | Inlet: 0.00004 | Outlet: 0.00002
-Epoch 12500 | Loss: 0.002440 | LR: 1.00e-03 | Cont: 0.00009 | MomX: 0.00029 | MomY: 0.00006 | Wall: 0.00007 | Inlet: 0.00001 | Outlet: 0.00010
-Epoch 13000 | Loss: 0.001328 | LR: 1.00e-03 | Cont: 0.00007 | MomX: 0.00022 | MomY: 0.00004 | Wall: 0.00001 | Inlet: 0.00001 | Outlet: 0.00005
-Epoch 13500 | Loss: 0.001203 | LR: 1.00e-03 | Cont: 0.00007 | MomX: 0.00018 | MomY: 0.00004 | Wall: 0.00000 | Inlet: 0.00001 | Outlet: 0.00002
-Epoch 14000 | Loss: 0.001226 | LR: 1.00e-03 | Cont: 0.00005 | MomX: 0.00016 | MomY: 0.00003 | Wall: 0.00007 | Inlet: 0.00001 | Outlet: 0.00001
-Epoch 14500 | Loss: 0.000463 | LR: 1.00e-03 | Cont: 0.00005 | MomX: 0.00013 | MomY: 0.00003 | Wall: 0.00001 | Inlet: 0.00000 | Outlet: 0.00001
-Epoch 15000 | Loss: 0.000382 | LR: 1.00e-03 | Cont: 0.00004 | MomX: 0.00011 | MomY: 0.00002 | Wall: 0.00000 | Inlet: 0.00001 | Outlet: 0.00000
-Epoch 15500 | Loss: 0.000607 | LR: 1.00e-03 | Cont: 0.00004 | MomX: 0.00011 | MomY: 0.00002 | Wall: 0.00001 | Inlet: 0.00001 | Outlet: 0.00000
-Epoch 16000 | Loss: 0.000297 | LR: 1.00e-03 | Cont: 0.00003 | MomX: 0.00010 | MomY: 0.00002 | Wall: 0.00000 | Inlet: 0.00000 | Outlet: 0.00000
-Epoch 16500 | Loss: 0.001686 | LR: 1.00e-03 | Cont: 0.00004 | MomX: 0.00012 | MomY: 0.00003 | Wall: 0.00005 | Inlet: 0.00002 | Outlet: 0.00000
-Epoch 17000 | Loss: 0.000342 | LR: 1.00e-03 | Cont: 0.00004 | MomX: 0.00009 | MomY: 0.00002 | Wall: 0.00001 | Inlet: 0.00000 | Outlet: 0.00000
-Epoch 17500 | Loss: 0.001593 | LR: 1.00e-03 | Cont: 0.00003 | MomX: 0.00010 | MomY: 0.00002 | Wall: 0.00010 | Inlet: 0.00000 | Outlet: 0.00000
-Epoch 18000 | Loss: 0.000297 | LR: 1.00e-03 | Cont: 0.00002 | MomX: 0.00008 | MomY: 0.00002 | Wall: 0.00000 | Inlet: 0.00001 | Outlet: 0.00000
-Epoch 18500 | Loss: 0.000439 | LR: 1.00e-03 | Cont: 0.00002 | MomX: 0.00008 | MomY: 0.00002 | Wall: 0.00001 | Inlet: 0.00000 | Outlet: 0.00001
-Epoch 19000 | Loss: 0.000389 | LR: 1.00e-03 | Cont: 0.00002 | MomX: 0.00007 | MomY: 0.00002 | Wall: 0.00001 | Inlet: 0.00000 | Outlet: 0.00001
-Epoch 19500 | Loss: 0.000879 | LR: 1.00e-03 | Cont: 0.00002 | MomX: 0.00008 | MomY: 0.00002 | Wall: 0.00003 | Inlet: 0.00001 | Outlet: 0.00000
-Epoch 20000 | Loss: 0.000307 | LR: 1.00e-03 | Cont: 0.00002 | MomX: 0.00005 | MomY: 0.00002 | Wall: 0.00001 | Inlet: 0.00000 | Outlet: 0.00001
+Epoch     0 | Loss: 14.655191 | LR: 1.00e-03 | Cont: 0.00910 | MomX: 0.01126 | MomY: 0.02693 | Wall: 0.79974 | Inlet: 0.18791 | Outlet: 0.05654
+Epoch   500 | Loss: 0.011476 | LR: 1.00e-03 | Cont: 0.00895 | MomX: 0.00068 | MomY: 0.00104 | Wall: 0.00006 | Inlet: 0.00001 | Outlet: 0.00000
+Epoch  1000 | Loss: 0.009132 | LR: 1.00e-03 | Cont: 0.00641 | MomX: 0.00091 | MomY: 0.00127 | Wall: 0.00004 | Inlet: 0.00001 | Outlet: 0.00000
+Epoch  1500 | Loss: 0.010899 | LR: 1.00e-03 | Cont: 0.00497 | MomX: 0.00095 | MomY: 0.00120 | Wall: 0.00003 | Inlet: 0.00008 | Outlet: 0.00001
+Epoch  2000 | Loss: 0.006388 | LR: 1.00e-03 | Cont: 0.00386 | MomX: 0.00099 | MomY: 0.00106 | Wall: 0.00001 | Inlet: 0.00001 | Outlet: 0.00000
+Epoch  2500 | Loss: 0.012495 | LR: 1.00e-03 | Cont: 0.00258 | MomX: 0.00114 | MomY: 0.00093 | Wall: 0.00003 | Inlet: 0.00002 | Outlet: 0.00001
+Epoch  3000 | Loss: 0.003889 | LR: 1.00e-03 | Cont: 0.00196 | MomX: 0.00110 | MomY: 0.00075 | Wall: 0.00000 | Inlet: 0.00000 | Outlet: 0.00000
+Epoch  3500 | Loss: 0.003216 | LR: 1.00e-03 | Cont: 0.00140 | MomX: 0.00112 | MomY: 0.00062 | Wall: 0.00000 | Inlet: 0.00000 | Outlet: 0.00000
+Epoch  4000 | Loss: 0.002769 | LR: 1.00e-03 | Cont: 0.00103 | MomX: 0.00115 | MomY: 0.00052 | Wall: 0.00000 | Inlet: 0.00000 | Outlet: 0.00000
+Epoch  4500 | Loss: 0.003230 | LR: 1.00e-03 | Cont: 0.00079 | MomX: 0.00114 | MomY: 0.00044 | Wall: 0.00000 | Inlet: 0.00001 | Outlet: 0.00002
+Epoch  5000 | Loss: 0.027236 | LR: 1.00e-03 | Cont: 0.00069 | MomX: 0.00120 | MomY: 0.00041 | Wall: 0.00007 | Inlet: 0.00048 | Outlet: 0.00013
+Epoch  5500 | Loss: 0.006057 | LR: 1.00e-03 | Cont: 0.00062 | MomX: 0.00113 | MomY: 0.00034 | Wall: 0.00002 | Inlet: 0.00002 | Outlet: 0.00015
+Epoch  6000 | Loss: 0.002220 | LR: 1.00e-03 | Cont: 0.00053 | MomX: 0.00114 | MomY: 0.00031 | Wall: 0.00000 | Inlet: 0.00000 | Outlet: 0.00000
+Epoch  6500 | Loss: 0.002320 | LR: 1.00e-03 | Cont: 0.00052 | MomX: 0.00114 | MomY: 0.00029 | Wall: 0.00000 | Inlet: 0.00001 | Outlet: 0.00002
+Epoch  7000 | Loss: 0.002598 | LR: 1.00e-03 | Cont: 0.00047 | MomX: 0.00115 | MomY: 0.00027 | Wall: 0.00000 | Inlet: 0.00004 | Outlet: 0.00000
+Epoch  7500 | Loss: 0.004175 | LR: 1.00e-03 | Cont: 0.00049 | MomX: 0.00114 | MomY: 0.00026 | Wall: 0.00004 | Inlet: 0.00003 | Outlet: 0.00010
+Epoch  8000 | Loss: 0.003530 | LR: 1.00e-03 | Cont: 0.00045 | MomX: 0.00116 | MomY: 0.00026 | Wall: 0.00001 | Inlet: 0.00002 | Outlet: 0.00005
+Epoch  8500 | Loss: 0.001928 | LR: 1.00e-03 | Cont: 0.00044 | MomX: 0.00113 | MomY: 0.00024 | Wall: 0.00000 | Inlet: 0.00001 | Outlet: 0.00000
+Epoch  9000 | Loss: 0.001946 | LR: 1.00e-03 | Cont: 0.00045 | MomX: 0.00113 | MomY: 0.00024 | Wall: 0.00000 | Inlet: 0.00000 | Outlet: 0.00000
+Epoch  9500 | Loss: 0.002348 | LR: 1.00e-03 | Cont: 0.00039 | MomX: 0.00114 | MomY: 0.00023 | Wall: 0.00002 | Inlet: 0.00001 | Outlet: 0.00000
+Epoch 10000 | Loss: 0.002941 | LR: 1.00e-03 | Cont: 0.00045 | MomX: 0.00111 | MomY: 0.00023 | Wall: 0.00002 | Inlet: 0.00002 | Outlet: 0.00001
+Epoch 10500 | Loss: 0.002226 | LR: 1.00e-03 | Cont: 0.00043 | MomX: 0.00110 | MomY: 0.00022 | Wall: 0.00000 | Inlet: 0.00001 | Outlet: 0.00003
+Epoch 11000 | Loss: 0.001853 | LR: 1.00e-03 | Cont: 0.00037 | MomX: 0.00099 | MomY: 0.00020 | Wall: 0.00000 | Inlet: 0.00001 | Outlet: 0.00000
+Epoch 11500 | Loss: 0.002721 | LR: 1.00e-03 | Cont: 0.00041 | MomX: 0.00109 | MomY: 0.00021 | Wall: 0.00001 | Inlet: 0.00003 | Outlet: 0.00002
+Epoch 12000 | Loss: 0.001676 | LR: 1.00e-03 | Cont: 0.00036 | MomX: 0.00092 | MomY: 0.00020 | Wall: 0.00000 | Inlet: 0.00000 | Outlet: 0.00001
+Epoch 12500 | Loss: 0.002986 | LR: 1.00e-03 | Cont: 0.00035 | MomX: 0.00073 | MomY: 0.00018 | Wall: 0.00005 | Inlet: 0.00000 | Outlet: 0.00005
+Epoch 13000 | Loss: 0.001748 | LR: 1.00e-03 | Cont: 0.00044 | MomX: 0.00102 | MomY: 0.00025 | Wall: 0.00000 | Inlet: 0.00000 | Outlet: 0.00000
+Epoch 13500 | Loss: 0.004983 | LR: 1.00e-03 | Cont: 0.00034 | MomX: 0.00054 | MomY: 0.00017 | Wall: 0.00001 | Inlet: 0.00019 | Outlet: 0.00009
+Epoch 14000 | Loss: 0.002234 | LR: 1.00e-03 | Cont: 0.00058 | MomX: 0.00108 | MomY: 0.00030 | Wall: 0.00000 | Inlet: 0.00000 | Outlet: 0.00002
+Epoch 14500 | Loss: 0.001352 | LR: 1.00e-03 | Cont: 0.00032 | MomX: 0.00074 | MomY: 0.00018 | Wall: 0.00000 | Inlet: 0.00000 | Outlet: 0.00000
+Epoch 15000 | Loss: 0.003742 | LR: 1.00e-03 | Cont: 0.00020 | MomX: 0.00043 | MomY: 0.00012 | Wall: 0.00001 | Inlet: 0.00005 | Outlet: 0.00000
+Epoch 15500 | Loss: 0.002003 | LR: 1.00e-03 | Cont: 0.00014 | MomX: 0.00026 | MomY: 0.00008 | Wall: 0.00000 | Inlet: 0.00001 | Outlet: 0.00013
+Epoch 16000 | Loss: 0.000538 | LR: 1.00e-03 | Cont: 0.00011 | MomX: 0.00019 | MomY: 0.00005 | Wall: 0.00001 | Inlet: 0.00000 | Outlet: 0.00000
+Epoch 16500 | Loss: 0.002938 | LR: 1.00e-03 | Cont: 0.00012 | MomX: 0.00029 | MomY: 0.00006 | Wall: 0.00002 | Inlet: 0.00006 | Outlet: 0.00002
+Epoch 17000 | Loss: 0.000277 | LR: 1.00e-03 | Cont: 0.00006 | MomX: 0.00011 | MomY: 0.00003 | Wall: 0.00000 | Inlet: 0.00000 | Outlet: 0.00000
+Epoch 17500 | Loss: 0.001378 | LR: 1.00e-03 | Cont: 0.00020 | MomX: 0.00039 | MomY: 0.00012 | Wall: 0.00002 | Inlet: 0.00001 | Outlet: 0.00000
+Epoch 18000 | Loss: 0.000767 | LR: 1.00e-03 | Cont: 0.00010 | MomX: 0.00015 | MomY: 0.00005 | Wall: 0.00001 | Inlet: 0.00002 | Outlet: 0.00000
+Epoch 18500 | Loss: 0.000497 | LR: 1.00e-03 | Cont: 0.00007 | MomX: 0.00010 | MomY: 0.00003 | Wall: 0.00000 | Inlet: 0.00001 | Outlet: 0.00000
+Epoch 19000 | Loss: 0.000203 | LR: 1.00e-03 | Cont: 0.00004 | MomX: 0.00006 | MomY: 0.00002 | Wall: 0.00000 | Inlet: 0.00000 | Outlet: 0.00000
+Epoch 19500 | Loss: 0.001199 | LR: 1.00e-03 | Cont: 0.00004 | MomX: 0.00005 | MomY: 0.00002 | Wall: 0.00001 | Inlet: 0.00002 | Outlet: 0.00002
+Epoch 20000 | Loss: 0.000123 | LR: 1.00e-03 | Cont: 0.00003 | MomX: 0.00003 | MomY: 0.00001 | Wall: 0.00000 | Inlet: 0.00000 | Outlet: 0.00000
 
 Phase 2: L-BFGS...
 LBFGS closure evaluations: 102
-Training Complete! Final Loss: 0.000081 | Cont: 0.00002 | MomX: 0.00004 | MomY: 0.00002 | Wall: 0.00000 | Inlet: 0.00000 | Outlet: 0.00000
-
-Training Viscous NACA 0012, Re=200 | sampling=unif | domain=x[-2.0,5.0] y[-3.0,3.0]
-Phase 1: Adam...
-Epoch     0 | Loss: 31.186228 | LR: 1.00e-03 | Cont: 0.22100 | MomX: 0.04690 | MomY: 0.03758 | Wall: 0.61059 | Inlet: 0.94251 | Outlet: 0.17034
-Epoch   500 | Loss: 0.019668 | LR: 1.00e-03 | Cont: 0.01486 | MomX: 0.00136 | MomY: 0.00162 | Wall: 0.00014 | Inlet: 0.00003 | Outlet: 0.00001
-Epoch  1000 | Loss: 0.014199 | LR: 1.00e-03 | Cont: 0.00928 | MomX: 0.00194 | MomY: 0.00195 | Wall: 0.00008 | Inlet: 0.00002 | Outlet: 0.00000
-Epoch  1500 | Loss: 0.010485 | LR: 1.00e-03 | Cont: 0.00595 | MomX: 0.00216 | MomY: 0.00172 | Wall: 0.00005 | Inlet: 0.00001 | Outlet: 0.00000
-Epoch  2000 | Loss: 0.007658 | LR: 1.00e-03 | Cont: 0.00363 | MomX: 0.00221 | MomY: 0.00137 | Wall: 0.00003 | Inlet: 0.00001 | Outlet: 0.00000
-Epoch  2500 | Loss: 0.005664 | LR: 1.00e-03 | Cont: 0.00227 | MomX: 0.00209 | MomY: 0.00099 | Wall: 0.00002 | Inlet: 0.00001 | Outlet: 0.00000
-Epoch  3000 | Loss: 0.004218 | LR: 1.00e-03 | Cont: 0.00142 | MomX: 0.00193 | MomY: 0.00068 | Wall: 0.00001 | Inlet: 0.00001 | Outlet: 0.00000
-Epoch  3500 | Loss: 0.006131 | LR: 1.00e-03 | Cont: 0.00093 | MomX: 0.00176 | MomY: 0.00045 | Wall: 0.00001 | Inlet: 0.00001 | Outlet: 0.00026
-Epoch  4000 | Loss: 0.004198 | LR: 1.00e-03 | Cont: 0.00066 | MomX: 0.00158 | MomY: 0.00032 | Wall: 0.00001 | Inlet: 0.00001 | Outlet: 0.00012
-Epoch  4500 | Loss: 0.003676 | LR: 1.00e-03 | Cont: 0.00056 | MomX: 0.00149 | MomY: 0.00024 | Wall: 0.00001 | Inlet: 0.00003 | Outlet: 0.00003
-Epoch  5000 | Loss: 0.002613 | LR: 1.00e-03 | Cont: 0.00044 | MomX: 0.00141 | MomY: 0.00019 | Wall: 0.00001 | Inlet: 0.00002 | Outlet: 0.00002
-Epoch  5500 | Loss: 0.002130 | LR: 1.00e-03 | Cont: 0.00040 | MomX: 0.00136 | MomY: 0.00016 | Wall: 0.00001 | Inlet: 0.00000 | Outlet: 0.00000
-Epoch  6000 | Loss: 0.004717 | LR: 1.00e-03 | Cont: 0.00036 | MomX: 0.00130 | MomY: 0.00015 | Wall: 0.00003 | Inlet: 0.00009 | Outlet: 0.00000
-Epoch  6500 | Loss: 0.003021 | LR: 1.00e-03 | Cont: 0.00032 | MomX: 0.00128 | MomY: 0.00013 | Wall: 0.00001 | Inlet: 0.00003 | Outlet: 0.00004
-Epoch  7000 | Loss: 0.002503 | LR: 1.00e-03 | Cont: 0.00032 | MomX: 0.00124 | MomY: 0.00012 | Wall: 0.00001 | Inlet: 0.00001 | Outlet: 0.00000
-Epoch  7500 | Loss: 0.007143 | LR: 1.00e-03 | Cont: 0.00038 | MomX: 0.00125 | MomY: 0.00012 | Wall: 0.00002 | Inlet: 0.00011 | Outlet: 0.00017
-Epoch  8000 | Loss: 0.001596 | LR: 1.00e-03 | Cont: 0.00028 | MomX: 0.00115 | MomY: 0.00011 | Wall: 0.00000 | Inlet: 0.00000 | Outlet: 0.00000
-Epoch  8500 | Loss: 0.002609 | LR: 1.00e-03 | Cont: 0.00025 | MomX: 0.00112 | MomY: 0.00010 | Wall: 0.00004 | Inlet: 0.00000 | Outlet: 0.00000
-Epoch  9000 | Loss: 0.001563 | LR: 1.00e-03 | Cont: 0.00025 | MomX: 0.00105 | MomY: 0.00010 | Wall: 0.00000 | Inlet: 0.00000 | Outlet: 0.00000
-Epoch  9500 | Loss: 0.001437 | LR: 1.00e-03 | Cont: 0.00022 | MomX: 0.00095 | MomY: 0.00009 | Wall: 0.00000 | Inlet: 0.00001 | Outlet: 0.00000
-Epoch 10000 | Loss: 0.001136 | LR: 1.00e-03 | Cont: 0.00019 | MomX: 0.00078 | MomY: 0.00008 | Wall: 0.00000 | Inlet: 0.00000 | Outlet: 0.00000
-RAD Added 500 high-error points. New dataset size: 25500
-Epoch 10500 | Loss: 0.003455 | LR: 1.00e-03 | Cont: 0.00028 | MomX: 0.00101 | MomY: 0.00014 | Wall: 0.00016 | Inlet: 0.00001 | Outlet: 0.00000
-Epoch 11000 | Loss: 0.001859 | LR: 1.00e-03 | Cont: 0.00017 | MomX: 0.00061 | MomY: 0.00008 | Wall: 0.00002 | Inlet: 0.00000 | Outlet: 0.00007
-RAD Added 500 high-error points. New dataset size: 26000
-Epoch 11500 | Loss: 0.007149 | LR: 1.00e-03 | Cont: 0.00016 | MomX: 0.00058 | MomY: 0.00009 | Wall: 0.00016 | Inlet: 0.00004 | Outlet: 0.00012
-Epoch 12000 | Loss: 0.000743 | LR: 1.00e-03 | Cont: 0.00012 | MomX: 0.00036 | MomY: 0.00006 | Wall: 0.00001 | Inlet: 0.00000 | Outlet: 0.00000
-RAD Added 500 high-error points. New dataset size: 26500
-Epoch 12500 | Loss: 0.001866 | LR: 1.00e-03 | Cont: 0.00019 | MomX: 0.00054 | MomY: 0.00009 | Wall: 0.00002 | Inlet: 0.00001 | Outlet: 0.00001
-Epoch 13000 | Loss: 0.001499 | LR: 1.00e-03 | Cont: 0.00012 | MomX: 0.00036 | MomY: 0.00006 | Wall: 0.00002 | Inlet: 0.00003 | Outlet: 0.00001
-RAD Added 500 high-error points. New dataset size: 27000
-Epoch 13500 | Loss: 0.000928 | LR: 1.00e-03 | Cont: 0.00010 | MomX: 0.00027 | MomY: 0.00006 | Wall: 0.00001 | Inlet: 0.00001 | Outlet: 0.00000
-Epoch 14000 | Loss: 0.000435 | LR: 1.00e-03 | Cont: 0.00007 | MomX: 0.00017 | MomY: 0.00004 | Wall: 0.00001 | Inlet: 0.00000 | Outlet: 0.00000
-RAD Added 500 high-error points. New dataset size: 27500
-Epoch 14500 | Loss: 0.000348 | LR: 1.00e-03 | Cont: 0.00007 | MomX: 0.00015 | MomY: 0.00004 | Wall: 0.00000 | Inlet: 0.00000 | Outlet: 0.00000
-Epoch 15000 | Loss: 0.002888 | LR: 1.00e-03 | Cont: 0.00005 | MomX: 0.00012 | MomY: 0.00003 | Wall: 0.00019 | Inlet: 0.00000 | Outlet: 0.00003
-RAD Added 500 high-error points. New dataset size: 28000
-Epoch 15500 | Loss: 0.000454 | LR: 1.00e-03 | Cont: 0.00008 | MomX: 0.00021 | MomY: 0.00005 | Wall: 0.00000 | Inlet: 0.00000 | Outlet: 0.00000
-Epoch 16000 | Loss: 0.000292 | LR: 1.00e-03 | Cont: 0.00005 | MomX: 0.00011 | MomY: 0.00003 | Wall: 0.00000 | Inlet: 0.00000 | Outlet: 0.00000
-RAD Added 500 high-error points. New dataset size: 28500
-Epoch 16500 | Loss: 0.003758 | LR: 5.00e-04 | Cont: 0.00088 | MomX: 0.00235 | MomY: 0.00044 | Wall: 0.00000 | Inlet: 0.00001 | Outlet: 0.00000
-Epoch 17000 | Loss: 0.003373 | LR: 5.00e-04 | Cont: 0.00076 | MomX: 0.00215 | MomY: 0.00038 | Wall: 0.00000 | Inlet: 0.00000 | Outlet: 0.00000
-Epoch 17500 | Loss: 0.002864 | LR: 5.00e-04 | Cont: 0.00064 | MomX: 0.00183 | MomY: 0.00033 | Wall: 0.00000 | Inlet: 0.00000 | Outlet: 0.00000
-Epoch 18000 | Loss: 0.002006 | LR: 2.50e-04 | Cont: 0.00047 | MomX: 0.00124 | MomY: 0.00027 | Wall: 0.00000 | Inlet: 0.00000 | Outlet: 0.00000
-Epoch 18500 | Loss: 0.001469 | LR: 2.50e-04 | Cont: 0.00035 | MomX: 0.00087 | MomY: 0.00021 | Wall: 0.00000 | Inlet: 0.00000 | Outlet: 0.00000
-Epoch 19000 | Loss: 0.000977 | LR: 2.50e-04 | Cont: 0.00025 | MomX: 0.00054 | MomY: 0.00015 | Wall: 0.00000 | Inlet: 0.00000 | Outlet: 0.00000
-Epoch 19500 | Loss: 0.000676 | LR: 1.25e-04 | Cont: 0.00018 | MomX: 0.00036 | MomY: 0.00011 | Wall: 0.00000 | Inlet: 0.00000 | Outlet: 0.00000
-Epoch 20000 | Loss: 0.000561 | LR: 1.25e-04 | Cont: 0.00015 | MomX: 0.00029 | MomY: 0.00010 | Wall: 0.00000 | Inlet: 0.00000 | Outlet: 0.00000
-
-Phase 2: L-BFGS...
-LBFGS closure evaluations: 102
-Training Complete! Final Loss: 0.000545 | Cont: 0.00015 | MomX: 0.00028 | MomY: 0.00010 | Wall: 0.00000 | Inlet: 0.00000 | Outlet: 0.00000
+Training Complete! Final Loss: 0.000074 | Cont: 0.00002 | MomX: 0.00003 | MomY: 0.00001 | Wall: 0.00000 | Inlet: 0.00000 | Outlet: 0.00000
