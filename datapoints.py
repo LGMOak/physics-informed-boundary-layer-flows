@@ -14,7 +14,7 @@ def plot_domain(m=0.0, p=0.0, t=0.12, Re=200.0, coloc_path=None, show_outer=True
     """
     tag = _tag(m, p, t)
     if coloc_path is None:
-        coloc_path = f'data/coloc_points_{tag}_Re{int(Re)}_stratified.npz'
+        coloc_path = f'data/coloc_points_{tag}_Re{int(Re)}_rej.npz'
 
     if not os.path.isfile(coloc_path):
         print(f"No saved points found at {coloc_path}. Run training first!")
@@ -66,7 +66,7 @@ def plot_domain(m=0.0, p=0.0, t=0.12, Re=200.0, coloc_path=None, show_outer=True
     ax1.legend(seen.values(), seen.keys(), loc='upper right', fontsize=8, ncol=2)
 
     os.makedirs('figures', exist_ok=True)
-    out_path = f'figures/collocation_distribution_{tag}_Re{int(Re)}_stratified.png'
+    out_path = f'figures/collocation_distribution_{tag}_Re{int(Re)}.png'
     plt.tight_layout()
     plt.savefig(out_path, dpi=150, bbox_inches='tight')
     print(f"Saved {out_path}")
