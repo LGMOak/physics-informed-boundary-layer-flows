@@ -10,17 +10,18 @@ device = torch.device("cuda" if torch.cuda.is_available() else
 print(f"Training on: {device}")
 
 USE_REJECTION_SAMPLING = True
+USE_RAD = True
 
 X_MIN, X_MAX = -2.0, 5.0
 Y_MIN, Y_MAX = -3.0, 3.0
 
-NEAR_BODY_SCALE = 0.3
-WAKE_Y_SCALE = 0.60
-WAKE_X_CENTRE = 1.5
-WAKE_X_SCALE = 3.5
+NEAR_BODY_SCALE = 0.20
+WAKE_Y_SCALE = 1.0
+WAKE_X_CENTRE = 2.0
+WAKE_X_SCALE = 2.0
 LE_X_CENTRE = -0.1
-LE_X_SCALE = 2.0
-LE_Y_SCALE = 0.50
+LE_X_SCALE = 0.0
+LE_Y_SCALE = 0.0
 FLOOR_PROB = 0.20
 
 
@@ -240,20 +241,23 @@ def compute_loss(model, x_coloc, y_coloc, x_in, y_in, x_ceil, y_ceil, x_floor, y
 
     return total_loss
 
-def sample_points(model, x_coloc, y_coloc, airfoil_poly, n_add=500, n_candidate_pool=10000):
+def sample_points(model, x_coloc, y_coloc, airfoil_poly, epoch, total_epochs=20000, n_add=100, n_candidate_pool=50000):
     """
     Probabilistic point sampling based on residual
     """
     model.eval()
 
+    progress = epoch / total_epochs
+    k = 2.0 - (1.5 * progress)
+
     # Generate a large random candidate pool
-    x_cand, y_cand = generate_collocation_points(n_candidate_pool, airfoil_poly)
+    x_cand, y_cand = generate_collocation_points_uniform(n_candidate_pool, airfoil_poly)
 
     # Evaluate residuals on the candidate pool
     res_cont, res_mom_x, res_mom_y = compute_pde_residuals(model, x_cand, y_cand)
     res = (res_cont ** 2 + res_mom_x ** 2 + res_mom_y ** 2).detach().squeeze()
 
-    probs = res / (res.sum() + 1e-9)
+    probs = (res**k) / ((res ** k).sum() + 1e-9)
     add_idx = torch.multinomial(probs, n_add, replacement=False)
 
     # Append to existing collocation tensors
@@ -286,11 +290,10 @@ def train(m=0.0, p=0.0, t=0.12, Re=200.0):
     )
     epochs = 20000
 
-    use_rad = not USE_REJECTION_SAMPLING
-    rad_start_epoch = 6000
-    rad_interval = 1000
-    n_add_per_rad = 1000
-    rad_stop_epoch = 12000
+    rad_start_epoch = 8000
+    rad_interval = 200
+    n_add_per_rad = 100
+    rad_stop_epoch = 18000
 
     print("Phase 1: Adam...")
     for epoch in range(epochs + 1):
@@ -307,13 +310,15 @@ def train(m=0.0, p=0.0, t=0.12, Re=200.0):
                   f"Cont: {terms['Cont']:.5f} | MomX: {terms['MomX']:.5f} | MomY: {terms['MomY']:.5f} | "
                   f"Wall: {terms['Wall']:.5f} | Inlet: {terms['Inlet']:.5f} | Outlet: {terms['Outlet']:.5f}")
 
-        if use_rad and rad_start_epoch <= epoch <= rad_stop_epoch and epoch % rad_interval == 0:
+        if USE_RAD and rad_start_epoch <= epoch <= rad_stop_epoch and epoch % rad_interval == 0:
             x_coloc, y_coloc = sample_points(
                 model, x_coloc, y_coloc, airfoil_poly,
+                epoch=epoch, total_epochs=epochs,
                 n_add=n_add_per_rad,
-                n_candidate_pool=25000
+                n_candidate_pool=75000
             )
-            print(f"RAD Added {n_add_per_rad} high-error points. New dataset size: {x_coloc.shape[0]}")
+            current_k = 2.0 - (1.5 * (epoch / epochs))
+            print(f"RAD Added {n_add_per_rad} points (k={current_k:.2f}). New dataset size: {x_coloc.shape[0]}")
 
     print("\nPhase 2: L-BFGS...")
     lbfgs_optim = torch.optim.LBFGS(model.parameters(), lr=0.5, max_iter=100, line_search_fn="strong_wolfe")
@@ -344,8 +349,6 @@ def train(m=0.0, p=0.0, t=0.12, Re=200.0):
              y=y_coloc.detach().cpu().numpy().flatten())
 
 if __name__ == "__main__":
-    train(m=0.0, p=0.0, t=0.12, Re=200.0)
-    USE_REJECTION_SAMPLING = not USE_REJECTION_SAMPLING
     train(m=0.0, p=0.0, t=0.12, Re=200.0)
 
     # train(m=0.02, p=0.4, t=0.12, Re=200.0)

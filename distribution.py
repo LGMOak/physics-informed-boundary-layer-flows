@@ -69,9 +69,9 @@ def plot_collocation_distribution(m=0.0, p=0.0, t=0.12,
     wake_prob = (np.exp(-np.abs(Y) / wake_y_scale) *
                  np.exp(-((X - wake_x_center) / wake_x_scale) ** 2))
 
-    le_prob = np.exp(-np.abs(Y) / le_y_scale) * np.exp(-((X - le_x_center) / le_x_scale) ** 2)
+    # le_prob = np.exp(-np.abs(Y) / le_y_scale) * np.exp(-((X - le_x_center) / le_x_scale) ** 2)
 
-    combined_features = np.maximum(near_body_prob, np.maximum(wake_prob, le_prob))
+    combined_features = np.maximum(near_body_prob, wake_prob)
     accept_prob = np.maximum(combined_features, floor_prob)
     accept_prob[inside_mask] = np.nan  # blank out airfoil interior
 
@@ -134,12 +134,12 @@ if __name__ == "__main__":
 
     plot_collocation_distribution(
         m=0.0, p=0.0, t=0.12,
-        near_body_scale=0.3,
-        wake_y_scale=0.6,
-        wake_x_center=1.5,
-        wake_x_scale=3.5,
+        near_body_scale=0.20,
+        wake_y_scale=1.0,
+        wake_x_center=2.0,
+        wake_x_scale=2.0,
         le_x_center=-0.1,
-        le_x_scale=2.0,
-        le_y_scale=0.5,
+        le_x_scale=0.0,
+        le_y_scale=0.0,
         floor_prob=0.2
     )
