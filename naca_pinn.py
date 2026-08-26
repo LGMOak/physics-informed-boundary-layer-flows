@@ -27,8 +27,8 @@ LE_Y_SCALE = 0.50
 FLOOR_PROB = 0.20
 
 WALL_P_Weight = 50.0
-OPENFOAM = "data/openFOAM_2487.vtk"
-OPENFOAM_SURFACE = "data/airfoil_2487.vtk"
+OPENFOAM = "data/openFOAM_2035.vtk"
+OPENFOAM_SURFACE = "data/airfoil_2035.vtk"
 
 def naca_camber_thickness(x, m, p, t):
     yt = 5 * t * (0.2969 * np.sqrt(x) - 0.1260 * x - 0.3516 * x ** 2 + 0.2843 * x ** 3 - 0.1015 * x ** 4)
@@ -396,6 +396,6 @@ def train(m=0.0, p=0.0, t=0.12, Re=200.0):
              y=y_coloc.detach().cpu().numpy().flatten())
 
 if __name__ == "__main__":
-    train(m=0.0, p=0.0, t=0.12, Re=200.0)
+    # train(m=0.0, p=0.0, t=0.12, Re=200.0)
 
-    # train(m=0.02, p=0.4, t=0.12, Re=200.0)
+    train(m=0.02, p=0.4, t=0.12, Re=200.0)

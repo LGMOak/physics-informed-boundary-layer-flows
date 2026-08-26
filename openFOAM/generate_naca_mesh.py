@@ -45,7 +45,7 @@ def naca_coords(m=0.0, p=0.0, t=0.12, n=160, c=1.0):
     yb = np.concatenate([yu, yl[::-1][1:-1]]) * c
     return xb, yb
 
-xb, yb = naca_coords()
+xb, yb = naca_coords(m=0.02, p=0.4, t=0.12)
 
 # Domain
 X_MIN, X_MAX, Y_MIN, Y_MAX = -3.0, 8.0, -5.0, 5.0
@@ -53,7 +53,7 @@ Z_THICK = 0.1          # single-cell extrusion depth for 2D OpenFOAM case
 FIRST_LAYER = 1e-4     # first cell height off the wall (chord units)
 BL_RATIO = 1.2         # growth ratio through the boundary layer
 BL_THICKNESS = 0.03    # total BL mesh thickness to resolve (chord units) - covers Re~1e4 case
-FAR_SIZE = 0.08        # element size far from the airfoil (was 0.3 - too coarse for the wake)
+FAR_SIZE = 0.15        # element size far from the airfoil (was 0.3 - too coarse for the wake)
 NEAR_SIZE = 0.01       # element size just outside the BL block, along/near the airfoil
 
 gmsh.initialize()
