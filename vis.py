@@ -100,16 +100,26 @@ def compare_foam_and_pinn(vtk_path, model_path, Re=200.0, m=0.0, p=0.0, t=0.12, 
     plt.savefig(out_path, dpi=150, bbox_inches='tight')
     print(f"Saved {out_path}")
 
-    rmse_u = np.sqrt(np.nanmean(Err_U ** 2))
-    rmse_v = np.sqrt(np.nanmean(Err_V ** 2))
-    rmse_p = np.sqrt(np.nanmean(Err_P ** 2))
-    print(f"RMSE  u: {rmse_u:.4f}   v: {rmse_v:.4f}   p: {rmse_p:.4f}")
+    def nrmse(foam_grid, pinn_grid):
+        valid = ~np.isnan(foam_grid) & ~np.isnan(pinn_grid)
+        rmse = np.sqrt(np.mean((foam_grid[valid] - pinn_grid[valid]) ** 2))
+        val_range = np.max(foam_grid[valid]) - np.min(foam_grid[valid])
+        return rmse / val_range if val_range > 0 else np.nan
+
+    l2_u = nrmse(U_foam_grid, U_pinn_grid)
+    l2_v = nrmse(V_foam_grid, V_pinn_grid)
+    l2_p = nrmse(P_foam_grid, P_pinn_grid)
+
+    print(f"NRMSE         u: {l2_u:.4%}   v: {l2_v:.4%}   p: {l2_p:.4%}")
+
 
     plt.show()
 
+    return
+
 
 if __name__ == "__main__":
-    VTK_FILE = "data/openfoam_naca_case_1235.vtk"
+    VTK_FILE = "data/openFOAM_2487.vtk"
     TAG = "0012"
     RE = 200.0
     PINN_MODEL = f"data/viscous_pinn_{TAG}_Re{int(RE)}_rej.pth"

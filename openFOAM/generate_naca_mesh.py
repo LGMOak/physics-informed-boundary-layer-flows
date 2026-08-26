@@ -7,7 +7,7 @@ import gmsh
 import numpy as np
 
 # ---------- Airfoil geometry (same formula as naca_pinn.py, m=0, p=0, t=0.12) ----------
-def naca_coords(m=0.02, p=0.4, t=0.12, n=160, c=1.0):
+def naca_coords(m=0.0, p=0.0, t=0.12, n=160, c=1.0):
     """
     m: max camber (e.g. NACA 2412 -> m=0.02)
     p: location of max camber, tenths of chord (e.g. 2412 -> p=0.4)
@@ -47,13 +47,13 @@ def naca_coords(m=0.02, p=0.4, t=0.12, n=160, c=1.0):
 
 xb, yb = naca_coords()
 
-# ---------- Domain (matches PINN box) ----------
-X_MIN, X_MAX, Y_MIN, Y_MAX = -3.0, 5.0, -3.0, 3.0
+# Domain
+X_MIN, X_MAX, Y_MIN, Y_MAX = -3.0, 8.0, -5.0, 5.0
 Z_THICK = 0.1          # single-cell extrusion depth for 2D OpenFOAM case
 FIRST_LAYER = 1e-4     # first cell height off the wall (chord units)
 BL_RATIO = 1.2         # growth ratio through the boundary layer
 BL_THICKNESS = 0.03    # total BL mesh thickness to resolve (chord units) - covers Re~1e4 case
-FAR_SIZE = 0.3         # element size far from the airfoil
+FAR_SIZE = 0.08        # element size far from the airfoil (was 0.3 - too coarse for the wake)
 NEAR_SIZE = 0.01       # element size just outside the BL block, along/near the airfoil
 
 gmsh.initialize()
@@ -98,7 +98,7 @@ gmsh.model.mesh.field.setNumber(thresh_field, "InField", dist_field)
 gmsh.model.mesh.field.setNumber(thresh_field, "SizeMin", NEAR_SIZE)
 gmsh.model.mesh.field.setNumber(thresh_field, "SizeMax", FAR_SIZE)
 gmsh.model.mesh.field.setNumber(thresh_field, "DistMin", 0.05)
-gmsh.model.mesh.field.setNumber(thresh_field, "DistMax", 2.0)
+gmsh.model.mesh.field.setNumber(thresh_field, "DistMax", 6.0)   # was 2.0 - wake extends well past 2c, this pushed coarsening out past your PINN's X_MAX=5 domain
 gmsh.model.mesh.field.setAsBackgroundMesh(thresh_field)
 
 gmsh.option.setNumber("Mesh.Algorithm", 6)

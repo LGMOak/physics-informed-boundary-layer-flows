@@ -27,7 +27,8 @@ LE_Y_SCALE = 0.50
 FLOOR_PROB = 0.20
 
 WALL_P_Weight = 50.0
-OPENFOAM = "data/openfoam_naca_case_1235.vtk"
+OPENFOAM = "data/openFOAM_2487.vtk"
+OPENFOAM_SURFACE = "data/airfoil_2487.vtk"
 
 def naca_camber_thickness(x, m, p, t):
     yt = 5 * t * (0.2969 * np.sqrt(x) - 0.1260 * x - 0.3516 * x ** 2 + 0.2843 * x ** 3 - 0.1015 * x ** 4)
@@ -154,21 +155,32 @@ def load_wall_pressure_values(vtk_path, x_bnd, y_bnd):
         mesh = mesh.cell_data_to_point_data()
 
     src_pts = mesh.points[:, :2] # 2D only
-
     p_vals = np.asarray(mesh.point_data['p']).reshape(-1)
 
-    query_pts = np.concatenate(
-        [x_bnd.detach().cpu().numpy(), y_bnd.detach().cpu().numpy()], axis=1
-    )
+    x_np = x_bnd.detach().cpu().numpy().flatten()
+    y_np = y_bnd.detach().cpu().numpy().flatten()
+    query_pts = np.stack([x_np, y_np], axis=1)
 
-    tree = cKDTree(src_pts)
-    dist, idx = tree.query(query_pts, k=1)
-    p_target = p_vals[idx].reshape(-1, 1)
+    src_upper_mask = src_pts[:, 1] >= 0
+    src_lower_mask = ~src_upper_mask
+    query_upper_mask = y_np >= 0
+    query_lower_mask = ~query_upper_mask
+
+    p_target = np.zeros(len(x_np))
+    dist_all = np.zeros(len(x_np))
+
+    for q_mask, s_mask, label in [(query_upper_mask, src_upper_mask, "upper"),
+                                  (query_lower_mask, src_lower_mask, "lower")]:
+        tree = cKDTree(src_pts[s_mask])
+        dist, idx = tree.query(query_pts[q_mask], k=1)
+        p_target[q_mask] = p_vals[s_mask][idx]
+        dist_all[q_mask] = dist
+        print(f"  {label}: {q_mask.sum()} pts | max NN-match distance: {dist.max():.4f}")
 
     print(f"Wall pressure targets loaded: {len(p_target)} pts | "
-          f"max NN-match distance: {dist.max():.4f} (should be 0 for a surface-only VTK)")
+          f"max NN-match distance (either surface): {dist_all.max():.4f}")
 
-    return torch.tensor(p_target, dtype=torch.float32).to(device)
+    return torch.tensor(p_target.reshape(-1, 1), dtype=torch.float32).to(device)
 
 
 class ViscousPINN(nn.Module):
@@ -241,7 +253,10 @@ def compute_loss(model, x_coloc, y_coloc, x_in, y_in, x_ceil, y_ceil, x_floor, y
     loss_wall = torch.mean(u_b ** 2 + v_b ** 2)
 
     if p_wall_target is not None:
-        loss_wall_p = torch.mean((p_b - p_wall_target) ** 2)
+        TE_MASK_RADIUS = 0.01
+        dist_from_te = torch.abs(x_bnd - 1.0)
+        wall_p_mask = (dist_from_te > TE_MASK_RADIUS).float()
+        loss_wall_p = torch.sum(wall_p_mask * (p_b - p_wall_target) ** 2) / (wall_p_mask.sum() + 1e-9)
     else:
         loss_wall_p = torch.tensor(0.0, device=x_bnd.device)
 
@@ -312,7 +327,7 @@ def train(m=0.0, p=0.0, t=0.12, Re=200.0):
     x_in, y_in, x_ceil, y_ceil, x_floor, y_floor, x_out, y_out = generate_outer_boundaries(4000)
     x_coloc, y_coloc = generate_collocation_points(55000, airfoil_poly)
 
-    p_wall_target = load_wall_pressure_values(OPENFOAM, x_bnd, y_bnd)
+    p_wall_target = load_wall_pressure_values(OPENFOAM_SURFACE, x_bnd, y_bnd)
 
     model = ViscousPINN(Re=Re, hidden_dim=128, num_layers=6).to(device)
     optimiser = torch.optim.Adam(model.parameters(), lr=1e-3)

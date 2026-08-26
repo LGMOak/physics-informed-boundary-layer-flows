@@ -1,168 +1,136 @@
-import os
 import torch
 import numpy as np
 import pyvista as pv
 import matplotlib.pyplot as plt
-from scipy.interpolate import griddata
-import shapely
-
-# Pull the network architecture directly from your PINN branch
 from naca_pinn import ViscousPINN, generate_naca_polygon, device
+import os
 
 
-def _airfoil_outline(m, p, t, num_points=600):
-    _, _, poly = generate_naca_polygon(num_points=num_points, m=m, p=p, t=t)
-    return poly
+def compute_pinn_metrics(model_path, Re=200.0, m=0.0, p=0.0, t=0.12):
+    print("\n--- Evaluating PINN Physical Metrics ---")
+    model = ViscousPINN(Re=Re).to(device)
+    model.load_state_dict(torch.load(model_path, map_location=device))
+    model.eval()
+
+    # 1. GENERATE DENSE BOUNDARY FOR FORCE INTEGRATION
+    x_bnd, y_bnd, _ = generate_naca_polygon(num_points=2000, m=m, p=p, t=t)
+    x_np = x_bnd.cpu().numpy().flatten()
+    y_np = y_bnd.cpu().numpy().flatten()
+
+    # Calculate midpoints, segment lengths (ds), and outward normals (into the fluid)
+    x_mid = (x_np[:-1] + x_np[1:]) / 2.0
+    x_mid = np.append(x_mid, (x_np[-1] + x_np[0]) / 2.0)
+    y_mid = (y_np[:-1] + y_np[1:]) / 2.0
+    y_mid = np.append(y_mid, (y_np[-1] + y_np[0]) / 2.0)
+
+    dx = np.append(np.diff(x_np), x_np[0] - x_np[-1])
+    dy = np.append(np.diff(y_np), y_np[0] - y_np[-1])
+    ds = np.sqrt(dx ** 2 + dy ** 2)
+
+    # Normal vector pointing outward from airfoil (into fluid)
+    nx = -dy / ds
+    ny = dx / ds
+
+    # 2. EVALUATE PINN AT SURFACE
+    x_t = torch.tensor(x_mid, dtype=torch.float32).view(-1, 1).to(device).requires_grad_(True)
+    y_t = torch.tensor(y_mid, dtype=torch.float32).view(-1, 1).to(device).requires_grad_(True)
+
+    u, v, press = model(x_t, y_t)
+    u_x = torch.autograd.grad(u, x_t, torch.ones_like(u), create_graph=True)[0]
+    u_y = torch.autograd.grad(u, y_t, torch.ones_like(u), create_graph=True)[0]
+    v_x = torch.autograd.grad(v, x_t, torch.ones_like(v), create_graph=True)[0]
+    v_y = torch.autograd.grad(v, y_t, torch.ones_like(v), create_graph=True)[0]
+
+    p_val = press.detach().cpu().numpy().flatten()
+    ux_val = u_x.detach().cpu().numpy().flatten()
+    uy_val = u_y.detach().cpu().numpy().flatten()
+    vx_val = v_x.detach().cpu().numpy().flatten()
+    vy_val = v_y.detach().cpu().numpy().flatten()
+
+    # 3. CALCULATE STRESSES & FORCES
+    nu = 1.0 / Re
+    tau_xx = 2 * nu * ux_val
+    tau_yy = 2 * nu * vy_val
+    tau_xy = nu * (uy_val + vx_val)
+
+    # Traction vector: t = -p*n + tau*n
+    t_x = -p_val * nx + tau_xx * nx + tau_xy * ny
+    t_y = -p_val * ny + tau_xy * nx + tau_yy * ny
+
+    F_x_total = np.sum(t_x * ds)
+    F_y_total = np.sum(t_y * ds)
+    F_x_press = np.sum(-p_val * nx * ds)
+
+    # Coefficients (Cd = 2*Fx / (rho * U^2 * c)) -> rho=1, U=1, c=1
+    Cd = 2.0 * F_x_total
+    Cdp = 2.0 * F_x_press
+    Cdf = Cd - Cdp
+    Cl = 2.0 * F_y_total
+
+    print(f"PINN Total Drag (Cd):    {Cd:.5f}")
+    print(f"  -> Pressure Drag (Cdp): {Cdp:.5f}")
+    print(f"  -> Friction Drag (Cdf): {Cdf:.5f}")
+    print(f"PINN Total Lift (Cl):    {Cl:.5f} (Should be ~0.0 for symmetric)")
+
+    # 4. MASS CONSERVATION CHECK
+    y_line = np.linspace(-3.0, 3.0, 2000)
+    dy_line = y_line[1] - y_line[0]
+    y_line_t = torch.tensor(y_line, dtype=torch.float32).view(-1, 1).to(device)
+
+    x_in = torch.full_like(y_line_t, -2.0)
+    u_in, _, _ = model(x_in, y_line_t)
+    mass_in = torch.sum(u_in).item() * dy_line
+
+    x_out = torch.full_like(y_line_t, 5.0)
+    u_out, _, _ = model(x_out, y_line_t)
+    mass_out = torch.sum(u_out).item() * dy_line
+
+    print("\n--- PINN Mass Conservation ---")
+    print(f"Inlet Mass Flux:  {mass_in:.5f}")
+    print(f"Outlet Mass Flux: {mass_out:.5f}")
+    print(f"Net Flux Loss:    {abs(mass_in - mass_out):.5e}")
 
 
-def run_thesis_comparison(vtk_path, model_unif_path, model_rej_path, Re=200.0,
-                          m=0.0, p=0.0, t=0.12, resolution=250,
-                          x_range=(-2.0, 5.0), y_range=(-3.0, 3.0)):
-    # 1. Load OpenFOAM Truth
-    print(f"Loading OpenFOAM Truth Data from {vtk_path}...")
+def compute_openfoam_metrics(vtk_path):
+    print("\n--- Evaluating OpenFOAM Physical Metrics ---")
+    if not os.path.exists(vtk_path):
+        print(f"Could not find {vtk_path}")
+        return
+
     mesh = pv.read(vtk_path)
+    if 'p' not in mesh.point_data and 'p' in mesh.cell_data:
+        mesh = mesh.cell_data_to_point_data()
+
+    mesh = mesh.compute_normals(cell_normals=True, point_normals=False)
+    mesh = mesh.compute_cell_sizes()
+
+    normals = mesh.cell_data['Normals']
+    areas = mesh.cell_data['Area']
+    p_foam = mesh.cell_data['p']
+
+    # Fix normal direction (must point into fluid)
     centers = mesh.cell_centers().points
-    x_foam, y_foam = centers[:, 0], centers[:, 1]
-    U_foam = mesh.cell_data['U']
-    u_foam_data, v_foam_data = U_foam[:, 0], U_foam[:, 1]
-    p_foam_data = mesh.cell_data['p']
+    le_idx = np.argmin(centers[:, 0])
+    if normals[le_idx, 0] > 0:
+        normals = -normals
 
-    # 2. Setup Evaluation Grid
-    print("Interpolating OpenFOAM data onto standard grid...")
-    x_grid = np.linspace(*x_range, resolution)
-    y_grid = np.linspace(*y_range, resolution)
-    X, Y = np.meshgrid(x_grid, y_grid)
-    x_flat, y_flat = X.flatten(), Y.flatten()
+    # Convert 3D extruded area back to 2D arc length
+    Z_THICK = 0.1
+    ds = areas / Z_THICK
 
-    points = np.column_stack((x_foam, y_foam))
-    U_foam_grid = griddata(points, u_foam_data, (X, Y), method='linear')
-    V_foam_grid = griddata(points, v_foam_data, (X, Y), method='linear')
-    P_foam_grid = griddata(points, p_foam_data, (X, Y), method='linear')
+    F_x_press = np.sum(-p_foam * normals[:, 0] * ds)
+    Cdp = 2.0 * F_x_press
 
-    x_t = torch.tensor(x_flat, dtype=torch.float32).view(-1, 1).to(device)
-    y_t = torch.tensor(y_flat, dtype=torch.float32).view(-1, 1).to(device)
-
-    # 3. Evaluate Uniform+RAD Model
-    print(f"Evaluating Uniform+RAD Model: {model_unif_path}")
-    model_unif = ViscousPINN(Re=Re).to(device)
-    model_unif.load_state_dict(torch.load(model_unif_path, map_location=device))
-    model_unif.eval()
-
-    with torch.no_grad():
-        u_unif, v_unif, p_unif = model_unif(x_t, y_t)
-    U_unif_grid = u_unif.cpu().numpy().reshape(X.shape)
-    V_unif_grid = v_unif.cpu().numpy().reshape(X.shape)
-    P_unif_grid = p_unif.cpu().numpy().reshape(X.shape)
-
-    # 4. Evaluate Rejection Sampling Model
-    print(f"Evaluating Rejection Sampling Model: {model_rej_path}")
-    model_rej = ViscousPINN(Re=Re).to(device)
-    model_rej.load_state_dict(torch.load(model_rej_path, map_location=device))
-    model_rej.eval()
-
-    with torch.no_grad():
-        u_rej, v_rej, p_rej = model_rej(x_t, y_t)
-    U_rej_grid = u_rej.cpu().numpy().reshape(X.shape)
-    V_rej_grid = v_rej.cpu().numpy().reshape(X.shape)
-    P_rej_grid = p_rej.cpu().numpy().reshape(X.shape)
-
-    # 5. Mask Airfoil Interior to prevent false errors inside the wing
-    print("Masking airfoil interior...")
-    poly = _airfoil_outline(m, p, t)
-    test_points = shapely.points(x_flat, y_flat)
-    is_inside = shapely.contains(poly, test_points).reshape(X.shape)
-
-    for grid in [U_foam_grid, V_foam_grid, P_foam_grid,
-                 U_unif_grid, V_unif_grid, P_unif_grid,
-                 U_rej_grid, V_rej_grid, P_rej_grid]:
-        grid[is_inside] = np.nan
-
-    # 6. Calculate Absolute Errors
-    Err_U_unif = np.abs(U_foam_grid - U_unif_grid)
-    Err_V_unif = np.abs(V_foam_grid - V_unif_grid)
-    Err_P_unif = np.abs(P_foam_grid - P_unif_grid)
-
-    Err_U_rej = np.abs(U_foam_grid - U_rej_grid)
-    Err_V_rej = np.abs(V_foam_grid - V_rej_grid)
-    Err_P_rej = np.abs(P_foam_grid - P_rej_grid)
-
-    # --- TERMINAL OUTPUT FOR THESIS TABLE ---
-    print("\n" + "=" * 55)
-    print(" FINAL THESIS RMSE COMPARISON ".center(55))
-    print("=" * 55)
-    print(f"{'Variable':<10} | {'Uniform + RAD':<18} | {'Rejection Sampling':<18}")
-    print("-" * 55)
-    print(f"{'u':<10} | {np.sqrt(np.nanmean(Err_U_unif ** 2)):<18.6f} | {np.sqrt(np.nanmean(Err_U_rej ** 2)):<18.6f}")
-    print(f"{'v':<10} | {np.sqrt(np.nanmean(Err_V_unif ** 2)):<18.6f} | {np.sqrt(np.nanmean(Err_V_rej ** 2)):<18.6f}")
-    print(f"{'p':<10} | {np.sqrt(np.nanmean(Err_P_unif ** 2)):<18.6f} | {np.sqrt(np.nanmean(Err_P_rej ** 2)):<18.6f}")
-    print("=" * 55 + "\n")
-
-    # 7. Generate Thesis Figure
-    print("Generating comparison plots...")
-    fields = [
-        (U_foam_grid, Err_U_unif, Err_U_rej, 'Streamwise Velocity (u)', 'RdYlBu_r'),
-        (V_foam_grid, Err_V_unif, Err_V_rej, 'Transverse Velocity (v)', 'RdBu_r'),
-        (P_foam_grid, Err_P_unif, Err_P_rej, 'Pressure (p)', 'coolwarm'),
-    ]
-
-    fig, axes = plt.subplots(3, 3, figsize=(18, 12), sharex=True, sharey=True)
-
-    col_headers = ['OpenFOAM (Truth)', 'Abs. Error (Uniform + RAD)', 'Abs. Error (Rejection Sampling)']
-    for ax, col_title in zip(axes[0], col_headers):
-        ax.set_title(col_title, fontsize=14, fontweight='bold')
-
-    poly_x, poly_y = poly.exterior.xy
-
-    for i, (foam, err_unif, err_rej, title, cmap) in enumerate(fields):
-        # Plot OpenFOAM Truth
-        vmin, vmax = np.nanmin(foam), np.nanmax(foam)
-        cf_foam = axes[i, 0].contourf(X, Y, foam, levels=50, cmap=cmap, vmin=vmin, vmax=vmax)
-        axes[i, 0].set_ylabel(title + '\n$y$', fontsize=12)
-        fig.colorbar(cf_foam, ax=axes[i, 0], location='right', shrink=0.8)
-
-        # Determine shared error scale to make the visual comparison fair
-        # Capping at the 99.5th percentile prevents a single pixel from ruining the color scale
-        err_vmax = max(np.nanpercentile(err_unif, 99.5), np.nanpercentile(err_rej, 99.5))
-        err_levels = np.linspace(0, err_vmax, 50)
-
-        # Plot Uniform Error
-        cf_unif = axes[i, 1].contourf(X, Y, err_unif, levels=err_levels, cmap='inferno', vmin=0, vmax=err_vmax,
-                                      extend='max')
-        fig.colorbar(cf_unif, ax=axes[i, 1], location='right', shrink=0.8)
-
-        # Plot Rejection Error
-        cf_rej = axes[i, 2].contourf(X, Y, err_rej, levels=err_levels, cmap='inferno', vmin=0, vmax=err_vmax,
-                                     extend='max')
-        fig.colorbar(cf_rej, ax=axes[i, 2], location='right', shrink=0.8)
-
-        # Draw airfoil on all panels
-        for j in range(3):
-            axes[i, j].plot(poly_x, poly_y, color='black', linewidth=1.5)
-            axes[i, j].fill(poly_x, poly_y, color='white')
-            axes[i, j].set_aspect('equal')
-
-    for ax in axes[-1, :]:
-        ax.set_xlabel('$x$', fontsize=12)
-
-    os.makedirs('figures', exist_ok=True)
-    out_path = 'figures/thesis_ab_test_comparison.png'
-    plt.tight_layout()
-    plt.savefig(out_path, dpi=200, bbox_inches='tight')
-    print(f"Saved Thesis Comparison Figure to {out_path}")
-    plt.show()
+    print(f"OpenFOAM Pressure Drag (Cdp): {Cdp:.5f}")
+    print("(Note: Total Drag Cd requires wallShearStress extraction from OpenFOAM)")
+    print("-" * 50 + "\n")
 
 
 if __name__ == "__main__":
     TAG = "0012"
     RE = 200.0
+    MODEL_PATH = f"data/viscous_pinn_{TAG}_Re{int(RE)}_rej.pth"
+    VTK_PATH = "data/airfoil_2487.vtk"
 
-    # NOTE: Ensure these paths exactly match what your A/B test script generated
-    run_thesis_comparison(
-        vtk_path="data/openfoam_naca_case_1235.vtk",
-        model_unif_path=f"data/viscous_pinn_{TAG}_Re{int(RE)}_unif.pth",
-        model_rej_path=f"data/viscous_pinn_{TAG}_Re{int(RE)}_rej.pth",
-        Re=RE,
-        resolution=250,
-        x_range=(-2.0, 5.0),  # Matches your newly expanded training domain
-        y_range=(-3.0, 3.0)
-    )
+    compute_pinn_metrics(model_path=MODEL_PATH, Re=RE)
+    compute_openfoam_metrics(vtk_path=VTK_PATH)

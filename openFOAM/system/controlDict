@@ -8,11 +8,11 @@ FoamFile
 
 application     simpleFoam;
 
-startFrom       startTime;
+startFrom       latestTime;
 startTime       0;
 
 stopAt          endTime;
-endTime         2000;      // iterations, not physical time, for steady simpleFoam
+endTime         4000;      // iterations, not physical time, for steady simpleFoam
 
 deltaT          1;
 writeControl    timeStep;
