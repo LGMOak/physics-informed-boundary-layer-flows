@@ -127,10 +127,10 @@ def compute_openfoam_metrics(vtk_path):
 
 
 if __name__ == "__main__":
-    TAG = "0012"
+    TAG = "2412"
     RE = 200.0
     MODEL_PATH = f"data/viscous_pinn_{TAG}_Re{int(RE)}_rej.pth"
-    VTK_PATH = "data/airfoil_2487.vtk"
+    VTK_PATH = "data/airfoil_2035.vtk"
 
     compute_pinn_metrics(model_path=MODEL_PATH, Re=RE)
     compute_openfoam_metrics(vtk_path=VTK_PATH)

@@ -241,11 +241,32 @@ def compute_pde_residuals(model, x, y):
 
 
 def compute_loss(model, x_coloc, y_coloc, x_in, y_in, x_ceil, y_ceil, x_floor, y_floor, x_out, y_out, x_bnd, y_bnd,
-                 p_wall_target=None, return_terms=False):
+                 p_wall_target=None, return_terms=False, use_dynamic_weights=None):
     res_cont, res_mom_x, res_mom_y = compute_pde_residuals(model, x_coloc, y_coloc)
-    loss_cont = F.huber_loss(res_cont, torch.zeros_like(res_cont), delta=1.0)
-    loss_mom_x = F.huber_loss(res_mom_x, torch.zeros_like(res_mom_x), delta=1.0)
-    loss_mom_y = F.huber_loss(res_mom_y, torch.zeros_like(res_mom_y), delta=1.0)
+    loss_cont = F.huber_loss(res_cont, torch.zeros_like(res_cont), delta=1.0, reduction='none')
+    loss_mom_x = F.huber_loss(res_mom_x, torch.zeros_like(res_mom_x), delta=1.0, reduction='none')
+    loss_mom_y = F.huber_loss(res_mom_y, torch.zeros_like(res_mom_y), delta=1.0, reduction='none')
+
+    w_min, w_max, w_mean = 1.0, 1.0, 1.0
+
+    if use_dynamic_weights:
+        with torch.no_grad():
+            r_mag = torch.sqrt(res_cont.detach() ** 2 + res_mom_x.detach() ** 2 + res_mom_y.detach() ** 2 + 1e-8)
+            w_raw = r_mag / (torch.mean(r_mag) + 1e-8)
+            coloc_weights = torch.clamp(w_raw, min=0.1, max=10.0)
+
+            w_min = coloc_weights.min().item()
+            w_max = coloc_weights.max().item()
+            w_mean = coloc_weights.mean().item()
+
+        loss_cont = torch.mean(coloc_weights * loss_cont)
+        loss_mom_x = torch.mean(coloc_weights * loss_mom_x)
+        loss_mom_y = torch.mean(coloc_weights * loss_mom_y)
+    else:
+        loss_cont = torch.mean(loss_cont)
+        loss_mom_x = torch.mean(loss_mom_x)
+        loss_mom_y = torch.mean(loss_mom_y)
+
     loss_pde = loss_cont + loss_mom_x + loss_mom_y
 
     # Airfoil (No-Slip)
@@ -282,9 +303,12 @@ def compute_loss(model, x_coloc, y_coloc, x_in, y_in, x_ceil, y_ceil, x_floor, y
     total_loss = loss_pde + (10.0 * loss_bc) + (WALL_P_Weight * loss_wall_p)
 
     if return_terms:
-        terms = {"Cont": loss_cont.item(), "MomX": loss_mom_x.item(), "MomY": loss_mom_y.item(),
-                 "Wall": loss_wall.item(), "Inlet": loss_inlet.item(), "Outlet": loss_out.item(),
-                 "WallP": loss_wall_p.item() if p_wall_target is not None else 0.0}
+        terms = {
+            "Cont": loss_cont.item(), "MomX": loss_mom_x.item(), "MomY": loss_mom_y.item(),
+            "Wall": loss_wall.item(), "Inlet": loss_inlet.item(), "Outlet": loss_out.item(),
+            "WallP": loss_wall_p.item() if p_wall_target is not None else 0.0,
+            "w_min": w_min, "w_max": w_max, "w_mean": w_mean
+        }
         return total_loss, terms
 
     return total_loss
@@ -343,11 +367,14 @@ def train(m=0.0, p=0.0, t=0.12, Re=200.0):
     n_add_per_rad = 1000
     rad_stop_epoch = 12000
 
+    weight_history = []
+
     print("Phase 1: Adam...")
     for epoch in range(epochs + 1):
         optimiser.zero_grad()
         loss, terms = compute_loss(model, x_coloc, y_coloc, x_in, y_in, x_ceil, y_ceil, x_floor, y_floor, x_out,
-                                    y_out, x_bnd, y_bnd, p_wall_target=p_wall_target, return_terms=True)
+                                    y_out, x_bnd, y_bnd, p_wall_target=p_wall_target, return_terms=True,
+                                   use_dynamic_weights=True)
         loss.backward()
         optimiser.step()
         scheduler.step(loss.item())
@@ -356,8 +383,7 @@ def train(m=0.0, p=0.0, t=0.12, Re=200.0):
             current_lr = optimiser.param_groups[0]['lr']
             print(f"Epoch {epoch:5d} | Loss: {loss.item():.6f} | LR: {current_lr:.2e} | "
                   f"Cont: {terms['Cont']:.5f} | MomX: {terms['MomX']:.5f} | MomY: {terms['MomY']:.5f} | "
-                  f"Wall: {terms['Wall']:.5f} | WallP: {terms['WallP']:.5f} | "
-                  f"Inlet: {terms['Inlet']:.5f} | Outlet: {terms['Outlet']:.5f}")
+                  f"W_Min: {terms['w_min']:.2f} | W_Max: {terms['w_max']:.2f}")
 
         if use_rad and rad_start_epoch <= epoch <= rad_stop_epoch and epoch % rad_interval == 0:
             x_coloc, y_coloc = sample_points(
@@ -395,7 +421,9 @@ def train(m=0.0, p=0.0, t=0.12, Re=200.0):
              x=x_coloc.detach().cpu().numpy().flatten(),
              y=y_coloc.detach().cpu().numpy().flatten())
 
+    np.save(f'data/weight_history_{run_tag}.npy', np.array(weight_history))
+
 if __name__ == "__main__":
-    # train(m=0.0, p=0.0, t=0.12, Re=200.0)
+    train(m=0.0, p=0.0, t=0.12, Re=200.0)
 
     train(m=0.02, p=0.4, t=0.12, Re=200.0)
