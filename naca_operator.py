@@ -4,6 +4,7 @@ import numpy as np
 import os
 import shapely
 from shapely.geometry import Polygon
+import torch.nn.functional as F
 
 device = torch.device("cuda" if torch.cuda.is_available() else
                       "xpu" if torch.xpu.is_available() else "cpu")
@@ -45,7 +46,7 @@ def generate_naca_polygon(num_points=600, m=0.0, p=0.0, t=0.12, c=1.0):
     return to_tensor(xb), to_tensor(yb), airfoil_poly
 
 def generate_collocation_points(n_points, airfoil_poly,
-                                x_min=-2.0, x_max=5.0, y_min=-3.0, y_max=3.0, near_body_scale=0.25, wake_y_scale=0.8,
+                                x_min=-2.0, x_max=5.0, y_min=-3.0, y_max=3.0, near_body_scale=0.25, wake_y_scale=1.1,
                                 wake_x_center=1.5, wake_x_scale=2.0, oversample=3.0, max_rounds=25):
     """
     Monte-Carlo rejection collocation point sampling. Density decays smoothly with distance.
@@ -55,7 +56,7 @@ def generate_collocation_points(n_points, airfoil_poly,
         - wake kernel: exp(-|y| / wake_y_scale) * exp(-((x - wake_x_center)/wake_x_scale)^2)
     plus constant floor for background
     """
-    floor_prob = 0.10
+    floor_prob = 0.20
 
     accepted_x, accepted_y = [], []
     n_have = 0
@@ -221,15 +222,17 @@ def compute_pde_residuals(model, alpha, x, y):
 
     return continuity, mom_x, mom_y
 
-def compute_loss(model, Re_coloc, x_coloc, y_coloc,
+def compute_loss(model, aoa_coloc, x_coloc, y_coloc,
                  alpha_in, x_in, y_in,
                  alpha_slip, x_ceil, y_ceil, x_floor, y_floor,
                  alpha_out, x_out, y_out,
                  alpha_bnd, x_bnd, y_bnd):
-    res_cont, res_mom_x, res_mom_y = compute_pde_residuals(model, Re_coloc, x_coloc, y_coloc)
-    pointwise = res_cont ** 2 + res_mom_x ** 2 + res_mom_y ** 2
+    res_cont, res_mom_x, res_mom_y = compute_pde_residuals(model, aoa_coloc, x_coloc, y_coloc)
 
-    loss_pde = torch.mean(pointwise)
+    loss_cont = F.huber_loss(res_cont, torch.zeros_like(res_cont), delta=1.0)
+    loss_mom_x = F.huber_loss(res_mom_x, torch.zeros_like(res_mom_x), delta=1.0)
+    loss_mom_y = F.huber_loss(res_mom_y, torch.zeros_like(res_mom_y), delta=1.0)
+    loss_pde = loss_cont + loss_mom_x + loss_mom_y
 
     # Airfoil (No-Slip)
     u_b, v_b, _ = model(alpha_bnd, x_bnd, y_bnd)
@@ -281,21 +284,21 @@ def train(m=0.0, p=0.0, t=0.12, Re=500.0, alpha_min_deg=-5.0, alpha_max_deg=5.0)
 
     model = ViscousOperator(alpha_min_deg=alpha_min_deg, alpha_max_deg=alpha_max_deg, Re=Re).to(device)
     optimiser = torch.optim.Adam(model.parameters(), lr=1e-3)
-
-    scheduler = torch.optim.lr_scheduler.CosineAnnealingWarmRestarts(optimiser, T_0=4000, T_mult=2, eta_min=1e-6)
-    # scheduler = torch.optim.lr_scheduler.ExponentialLR(optimiser, gamma=0.9999)
     epochs = 60000
+
+    scheduler = torch.optim.lr_scheduler.CosineAnnealingLR(optimiser, T_max=epochs, eta_min=1e-6)
+    # scheduler = torch.optim.lr_scheduler.ExponentialLR(optimiser, gamma=0.9999)
     loss_history = []
 
-    for epoch in range(epochs):
-        if (epoch % 5) == 0:
-            current_alpha_val = np.random.uniform(alpha_min, alpha_max)
+    n_coloc, n_bnd = x_coloc.shape[0], x_bnd.shape[0]
+    n_in, n_ceil, n_out = x_in.shape[0], x_ceil.shape[0], x_out.shape[0]
 
-            alpha_coloc = torch.full((x_coloc.shape[0], 1), current_alpha_val, dtype=torch.float32, device=device)
-            alpha_bnd = torch.full((x_bnd.shape[0], 1), current_alpha_val, dtype=torch.float32, device=device)
-            alpha_in = torch.full((x_in.shape[0], 1), current_alpha_val, dtype=torch.float32, device=device)
-            alpha_slip = torch.full((x_ceil.shape[0], 1), current_alpha_val, dtype=torch.float32, device=device)
-            alpha_out = torch.full((x_out.shape[0], 1), current_alpha_val, dtype=torch.float32, device=device)
+    for epoch in range(epochs):
+        alpha_coloc = sample_alpha(n_coloc, alpha_min, alpha_max)
+        alpha_bnd = sample_alpha(n_bnd, alpha_min, alpha_max)
+        alpha_in = sample_alpha(n_in, alpha_min, alpha_max)
+        alpha_slip = sample_alpha(n_ceil, alpha_min, alpha_max)
+        alpha_out = sample_alpha(n_out, alpha_min, alpha_max)
 
         optimiser.zero_grad()
 
@@ -327,7 +330,6 @@ def train(m=0.0, p=0.0, t=0.12, Re=500.0, alpha_min_deg=-5.0, alpha_max_deg=5.0)
     print("\nEvaluating Final Operator Loss across Re spectrum...")
     model.eval()
 
-    # Create a fixed set of alpha values to test
     test_alphas = torch.linspace(alpha_min, alpha_max, steps=10).to(device)
     total_val_loss = 0.0
 

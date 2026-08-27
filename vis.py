@@ -8,7 +8,9 @@ from scipy.interpolate import griddata
 from matplotlib.ticker import FormatStrFormatter
 import shapely
 
-from naca_operator import ViscousOperator, generate_naca_polygon, device
+from naca_operator import (ViscousOperator, generate_naca_polygon, device,
+                            generate_collocation_points, generate_outer_boundaries,
+                            compute_loss)
 
 REFERENCE_VELOCITY = 1.0
 REFERENCE_PRESSURE = 0.5 * REFERENCE_VELOCITY ** 2
@@ -29,6 +31,64 @@ def _draw_airfoil(ax, poly, alpha_deg=0.0):
 
     ax.plot(px_rot, py_rot, color='black', linewidth=1.0)
     ax.fill(px_rot, py_rot, color='white', zorder=5)
+
+
+def evaluate_alpha_sweep(model_path, tag, m=0.0, p=0.0, t=0.12,
+                         alpha_min=-5.0, alpha_max=5.0, n_test=10,
+                         n_coloc=60000, n_bnd=2000, n_outer=6000):
+    """
+    Post-hoc alpha-sweep loss summary for an ALREADY-TRAINED checkpoint.
+    Regenerates fresh collocation/boundary points (cheap, geometry-only,
+    doesn't depend on training state) and evaluates compute_loss at n_test
+    AoA values, reporting best/worst/mean case. No retraining needed.
+    """
+    alpha_min_rad, alpha_max_rad = np.deg2rad(alpha_min), np.deg2rad(alpha_max)
+
+    print("Loading operator model...")
+    model = ViscousOperator(alpha_min_deg=alpha_min, alpha_max_deg=alpha_max).to(device)
+    model.load_state_dict(torch.load(model_path, map_location=device))
+    model.eval()
+
+    print("Regenerating evaluation points...")
+    x_bnd, y_bnd, airfoil_poly = generate_naca_polygon(n_bnd, m, p, t)
+    x_in, y_in, x_ceil, y_ceil, x_floor, y_floor, x_out, y_out = generate_outer_boundaries(n_outer)
+    x_coloc, y_coloc = generate_collocation_points(n_coloc, airfoil_poly)
+
+    test_alphas = torch.linspace(alpha_min_rad, alpha_max_rad, steps=n_test).to(device)
+    val_losses_by_alpha = []
+    total_val_loss = 0.0
+
+    for val_alpha in test_alphas:
+        a = val_alpha.item()
+        alpha_coloc = torch.full((x_coloc.shape[0], 1), a, device=device)
+        alpha_bnd = torch.full((x_bnd.shape[0], 1), a, device=device)
+        alpha_in = torch.full((x_in.shape[0], 1), a, device=device)
+        alpha_slip = torch.full((x_ceil.shape[0], 1), a, device=device)
+        alpha_out = torch.full((x_out.shape[0], 1), a, device=device)
+
+        val_loss, val_terms = compute_loss(
+            model, alpha_coloc, x_coloc, y_coloc,
+            alpha_in, x_in, y_in,
+            alpha_slip, x_ceil, y_ceil, x_floor, y_floor,
+            alpha_out, x_out, y_out,
+            alpha_bnd, x_bnd, y_bnd
+        )
+        deg = np.rad2deg(a)
+        print(f"alpha = {deg:5.2f} deg | Loss: {val_loss.item():.6f} | PDE: {val_terms['PDE']:.5f}")
+        total_val_loss += val_loss.item()
+        val_losses_by_alpha.append((deg, val_loss.item()))
+
+    val_losses_by_alpha.sort(key=lambda pair: pair[1])
+    best_alpha, best_loss = val_losses_by_alpha[0]
+    worst_alpha, worst_loss = val_losses_by_alpha[-1]
+    mean_loss = total_val_loss / len(test_alphas)
+
+    print(f"\n--- Validation Summary Across AoA Spectrum ({tag}) ---")
+    print(f"Best  case: alpha={best_alpha:5.2f} deg | Loss: {best_loss:.6f}")
+    print(f"Worst case: alpha={worst_alpha:5.2f} deg | Loss: {worst_loss:.6f}")
+    print(f"Mean  case (all {n_test} alphas): {mean_loss:.6f}")
+
+    return {'best': (best_alpha, best_loss), 'worst': (worst_alpha, worst_loss), 'mean': mean_loss}
 
 
 # ---------------------------------------------------------------------------
