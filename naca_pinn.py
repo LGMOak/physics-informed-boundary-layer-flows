@@ -4,6 +4,7 @@ import numpy as np
 import os
 import shapely
 from shapely.geometry import Polygon
+import torch.nn.functional as F
 
 device = torch.device("cuda" if torch.cuda.is_available() else
                       "xpu" if torch.xpu.is_available() else "cpu")
@@ -20,8 +21,8 @@ WAKE_Y_SCALE = 1.0
 WAKE_X_CENTRE = 2.0
 WAKE_X_SCALE = 2.0
 LE_X_CENTRE = -0.1
-LE_X_SCALE = 0.0
-LE_Y_SCALE = 0.0
+LE_X_SCALE = 2.0
+LE_Y_SCALE = 0.5
 FLOOR_PROB = 0.20
 
 
@@ -204,9 +205,23 @@ def compute_pde_residuals(model, x, y):
 def compute_loss(model, x_coloc, y_coloc, x_in, y_in, x_ceil, y_ceil, x_floor, y_floor, x_out, y_out, x_bnd, y_bnd,
                  return_terms=False):
     res_cont, res_mom_x, res_mom_y = compute_pde_residuals(model, x_coloc, y_coloc)
-    loss_cont = torch.mean(res_cont ** 2)
-    loss_mom_x = torch.mean(res_mom_x ** 2)
-    loss_mom_y = torch.mean(res_mom_y ** 2)
+
+    loss_cont_raw = F.huber_loss(res_cont, torch.zeros_like(res_cont), delta=1.0, reduction='none')
+    loss_mom_x_raw = F.huber_loss(res_mom_x, torch.zeros_like(res_mom_x), delta=1.0, reduction='none')
+    loss_mom_y_raw = F.huber_loss(res_mom_y, torch.zeros_like(res_mom_y), delta=1.0, reduction='none')
+
+    if USE_REJECTION_SAMPLING:
+        with torch.no_grad():
+            r_mag = torch.sqrt(res_cont.detach() ** 2 + res_mom_x.detach() ** 2 + res_mom_y.detach() ** 2 + 1e-8)
+            coloc_weights = torch.clamp(r_mag / (torch.mean(r_mag) + 1e-8), min=0.1, max=10.0)
+        loss_cont = torch.mean(coloc_weights * loss_cont_raw)
+        loss_mom_x = torch.mean(coloc_weights * loss_mom_x_raw)
+        loss_mom_y = torch.mean(coloc_weights * loss_mom_y_raw)
+    else:
+        loss_cont = torch.mean(loss_cont_raw)
+        loss_mom_x = torch.mean(loss_mom_x_raw)
+        loss_mom_y = torch.mean(loss_mom_y_raw)
+
     loss_pde = loss_cont + loss_mom_x + loss_mom_y
 
     # Airfoil (No-Slip)
@@ -241,6 +256,7 @@ def compute_loss(model, x_coloc, y_coloc, x_in, y_in, x_ceil, y_ceil, x_floor, y
 
     return total_loss
 
+
 def sample_points(model, x_coloc, y_coloc, airfoil_poly, epoch, total_epochs=20000, n_add=100, n_candidate_pool=50000):
     """
     Probabilistic point sampling based on residual
@@ -266,8 +282,6 @@ def sample_points(model, x_coloc, y_coloc, airfoil_poly, epoch, total_epochs=200
 
     model.train()
     return x_new, y_new
-
-
 
 def train(m=0.0, p=0.0, t=0.12, Re=200.0):
     c = 1.0
@@ -349,6 +363,12 @@ def train(m=0.0, p=0.0, t=0.12, Re=200.0):
              y=y_coloc.detach().cpu().numpy().flatten())
 
 if __name__ == "__main__":
+    USE_REJECTION_SAMPLING = True
+    USE_RAD = False
     train(m=0.0, p=0.0, t=0.12, Re=200.0)
+    # train(m=0.02, p=0.4, t=0.12, Re=200.0)
 
+    USE_REJECTION_SAMPLING = False
+    USE_RAD = True
+    train(m=0.0, p=0.0, t=0.12, Re=200.0)
     # train(m=0.02, p=0.4, t=0.12, Re=200.0)

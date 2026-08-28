@@ -158,7 +158,7 @@ if __name__ == "__main__":
 
     # NOTE: Ensure these paths exactly match what your A/B test script generated
     run_thesis_comparison(
-        vtk_path="data/openfoam_naca_case_1235.vtk",
+        vtk_path="data/openFOAM_2487.vtk",
         model_unif_path=f"data/viscous_pinn_{TAG}_Re{int(RE)}_unif.pth",
         model_rej_path=f"data/viscous_pinn_{TAG}_Re{int(RE)}_rej.pth",
         Re=RE,
