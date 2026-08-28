@@ -354,6 +354,11 @@ def train(m=0.0, p=0.0, t=0.12, Re=500.0, alpha_min_deg=-6.0, alpha_max_deg=6.0)
     loss_history = []
 
     for epoch in range(epochs):
+        bnd_iter = itertools.cycle(bnd_loader)
+        inlet_iter = itertools.cycle(inlet_loader)
+        slip_iter = itertools.cycle(slip_loader)
+        out_iter = itertools.cycle(out_loader)
+
         epoch_loss = 0.0
 
         for a_c, x_c, y_c in coloc_loader:
