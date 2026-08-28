@@ -315,7 +315,7 @@ if __name__ == "__main__":
                      rotate_view=True)
 
     compare_foam_and_operator(
-        vtk_path="data/openfoam_naca_case_1235.vtk",
+        vtk_path="data/openFOAM_2487.vtk",
         model_path=MODEL_PATH,
         test_alpha_deg=0.0,  # Compare only against the AoA=0 OpenFOAM data you have
         tag=TAG,
