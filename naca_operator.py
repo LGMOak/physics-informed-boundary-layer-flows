@@ -5,10 +5,24 @@ import os
 import shapely
 from shapely.geometry import Polygon
 import torch.nn.functional as F
+import pyvista as pv
+from scipy.spatial import cKDTree
+from torch.utils.data import TensorDataset, DataLoader
+import itertools
 
 device = torch.device("cuda" if torch.cuda.is_available() else
                       "xpu" if torch.xpu.is_available() else "cpu")
 print(f"Training on: {device}")
+
+Re = 200.0
+m, p, t = 0.0, 0.0, 0.12
+WALL_P_WEIGHT = 50.0
+
+VTK_FILES = {
+    -6.0: "openFOAM/POD/openFOAM_Re_200_alpha_-6.vtk",
+     0.0: "openFOAM/POD/openFOAM_Re_200_alpha_0.vtk",
+     6.0: "openFOAM/POD/openFOAM_Re_200_alpha_6.vtk"
+}
 
 def naca_camber_thickness(x, m, p, t):
     yt = 5 * t * (0.2969 * np.sqrt(x) - 0.1260 * x - 0.3516 * x ** 2 + 0.2843 * x ** 3 - 0.1015 * x ** 4)
@@ -116,19 +130,47 @@ def generate_outer_boundaries(n_points=1000, x_min=-2.0, x_max=5.0, y_min=-3.0, 
     return (to_tensor(x_in), to_tensor(y_in), to_tensor(x_ceil), to_tensor(y_ceil),
             to_tensor(x_floor), to_tensor(y_floor), to_tensor(x_out), to_tensor(y_out))
 
-def sample_alpha(n, alpha_min, alpha_max):
-    """Latin Hypercube Sampling Strategy"""
-    bin_edges = torch.linspace(alpha_min, alpha_max, steps=n+1, device=device)
-    bin_widths = bin_edges[1:] - bin_edges[:-1]
+def tensor_product(spatial_x, spatial_y, param_array):
+    """N spatial points and M parameters, returns (N*M,1) tensors"""
+    N = spatial_x.shape[0]
+    M = param_array.shape[0]
 
-    random_offsets = torch.rand(n, device=device) * bin_widths
-    alpha = bin_edges[:-1] + random_offsets
+    x_flat = spatial_x.repeat(M, 1)
+    y_flat = spatial_y.repeat(M, 1)
+    p_flat = param_array.repeat_interleave(N, dim=0)
 
-    alpha = alpha[torch.randperm(n, device=device)].view(-1, 1)
-    return alpha
+    return p_flat, x_flat, y_flat
+
+
+def load_wall_pressure_data(alpha_dict, x_bnd, y_bnd):
+    """Loads OpenFOAM surface pressure data for specific alphas and maps to boundary points."""
+    data_targets = {}
+    x_np, y_np = x_bnd.cpu().numpy().flatten(), y_bnd.cpu().numpy().flatten()
+    query_pts = np.stack([x_np, y_np], axis=1)
+
+    for alpha_deg, vtk_path in alpha_dict.items():
+        if not os.path.exists(vtk_path):
+            raise FileNotFoundError(f"Missing VTK file: {vtk_path}")
+
+        mesh = pv.read(vtk_path)
+        if 'p' not in mesh.point_data and 'p' in mesh.cell_data:
+            mesh = mesh.cell_data_to_point_data()
+
+        src_pts = mesh.points[:, :2]
+        p_vals = np.asarray(mesh.point_data['p']).reshape(-1)
+
+        # cKDTree for fast nearest-neighbor mapping
+        tree = cKDTree(src_pts)
+        dist, idx = tree.query(query_pts, k=1)
+        p_target = p_vals[idx]
+
+        data_targets[np.deg2rad(alpha_deg)] = torch.tensor(p_target.reshape(-1, 1), dtype=torch.float32).to(device)
+        print(f"Loaded {len(p_target)} target points for AoA = {alpha_deg} deg | Max match dist: {dist.max():.4f}")
+
+    return data_targets
 
 class ViscousOperator(nn.Module):
-    def __init__(self, alpha_min_deg=-5.0, alpha_max_deg=5.0, Re=500.0,
+    def __init__(self, alpha_min_deg=-6.0, alpha_max_deg=6.0, Re=200.0,
                  trunk_dim=128, branch_dim=64, p_dim=64, trunk_layers=6):
         super().__init__()
         self.phi = nn.Tanh()
@@ -224,146 +266,130 @@ def compute_pde_residuals(model, alpha, x, y):
 
 def compute_loss(model, aoa_coloc, x_coloc, y_coloc,
                  alpha_in, x_in, y_in,
-                 alpha_slip, x_ceil, y_ceil, x_floor, y_floor,
+                 alpha_slip, x_slip, y_slip,
                  alpha_out, x_out, y_out,
-                 alpha_bnd, x_bnd, y_bnd):
+                 alpha_bnd, x_bnd, y_bnd,
+                 data_targets=None, x_bnd_base=None, y_bnd_base=None):
+    # Physics Residuals
     res_cont, res_mom_x, res_mom_y = compute_pde_residuals(model, aoa_coloc, x_coloc, y_coloc)
+    loss_pde = F.huber_loss(res_cont, torch.zeros_like(res_cont), delta=1.0) + \
+               F.huber_loss(res_mom_x, torch.zeros_like(res_mom_x), delta=1.0) + \
+               F.huber_loss(res_mom_y, torch.zeros_like(res_mom_y), delta=1.0)
 
-    loss_cont = F.huber_loss(res_cont, torch.zeros_like(res_cont), delta=1.0)
-    loss_mom_x = F.huber_loss(res_mom_x, torch.zeros_like(res_mom_x), delta=1.0)
-    loss_mom_y = F.huber_loss(res_mom_y, torch.zeros_like(res_mom_y), delta=1.0)
-    loss_pde = loss_cont + loss_mom_x + loss_mom_y
-
-    # Airfoil (No-Slip)
+    # 2. Wall (No-Slip)
     u_b, v_b, _ = model(alpha_bnd, x_bnd, y_bnd)
     loss_wall = torch.mean(u_b ** 2 + v_b ** 2)
 
-    # Inlet
+    # 3. Inlet
     u_in, v_in, _ = model(alpha_in, x_in, y_in)
-    u_inf_in = torch.cos(alpha_in)
-    v_inf_in = torch.sin(alpha_in)
-    loss_inlet = torch.mean((u_in - u_inf_in) ** 2 + (v_in - v_inf_in) ** 2)
+    loss_inlet = torch.mean((u_in - torch.cos(alpha_in)) ** 2 + (v_in - torch.sin(alpha_in)) ** 2)
 
-    # Ceiling & Floor (Dirichlet Freestream, rotated)
-    u_c, v_c, _ = model(alpha_slip, x_ceil, y_ceil)
-    u_f, v_f, _ = model(alpha_slip, x_floor, y_floor)
-    u_inf_s = torch.cos(alpha_slip)
-    v_inf_s = torch.sin(alpha_slip)
-    loss_horizon = torch.mean((u_c - u_inf_s) ** 2 + (v_c - v_inf_s) ** 2 +
-                           (u_f - u_inf_s) ** 2 + (v_f - v_inf_s) ** 2)
+    # 4. Ceiling & Floor (Slip)[cite: 16]
+    u_s, v_s, _ = model(alpha_slip, x_slip, y_slip)
+    loss_horizon = torch.mean((u_s - torch.cos(alpha_slip)) ** 2 + (v_s - torch.sin(alpha_slip)) ** 2)
 
-    # Outlet (Neumann Velocity, Dirichlet Pressure)
+    # 5. Outlet
     x_out = x_out.clone().requires_grad_(True)
     y_out = y_out.clone().requires_grad_(True)
     u_o, v_o, p_o = model(alpha_out, x_out, y_out)
-
     u_o_x = torch.autograd.grad(u_o, x_out, torch.ones_like(u_o), create_graph=True)[0]
     v_o_x = torch.autograd.grad(v_o, x_out, torch.ones_like(v_o), create_graph=True)[0]
     loss_out = torch.mean(p_o ** 2 + u_o_x ** 2 + v_o_x ** 2)
 
+    # 6. OpenFOAM Data Loss with Trailing Edge Mask
+    loss_data = torch.tensor(0.0, device=device)
+    if data_targets is not None:
+        dist_from_te = torch.abs(x_bnd_base - 1.0)
+        te_mask = (dist_from_te > 0.01).float()
+
+        for alpha_rad, p_target in data_targets.items():
+            a_t = torch.full_like(x_bnd_base, alpha_rad)
+            _, _, p_pred = model(a_t, x_bnd_base, y_bnd_base)
+            loss_data += torch.sum(te_mask * (p_pred - p_target) ** 2) / (te_mask.sum() + 1e-9)
+
+        loss_data = loss_data / len(data_targets)
+
     loss_bc = loss_wall + loss_inlet + loss_horizon + loss_out
-    total_loss = loss_pde + (10.0 * loss_bc)
+    total_loss = loss_pde + (10.0 * loss_bc) + (WALL_P_WEIGHT * loss_data)
 
-    terms = {"PDE": loss_pde.item(), "Wall": loss_wall.item(),
-             "Inlet": loss_inlet.item(), "Outlet": loss_out.item()}
-
+    terms = {"PDE": loss_pde.item(), "Wall": loss_wall.item(), "Data": loss_data.item()}
     return total_loss, terms
 
-def train(m=0.0, p=0.0, t=0.12, Re=500.0, alpha_min_deg=-5.0, alpha_max_deg=5.0):
+def train(m=0.0, p=0.0, t=0.12, Re=500.0, alpha_min_deg=-6.0, alpha_max_deg=6.0):
     c = 1.0
     tag = f"{int(m * 100)}{int(p * 10)}{int(t * 100):02d}"
     print(f"\nTraining PI-DeepONet NACA {tag}, alpha range: [{alpha_min_deg:.0f}, {alpha_max_deg:.0f}]")
 
-    alpha_min = np.deg2rad(alpha_min_deg)
-    alpha_max = np.deg2rad(alpha_max_deg)
+    # parameter sweep
+    alphas = torch.linspace(np.deg2rad(alpha_min_deg), np.deg2rad(alpha_max_deg), 50).view(-1, 1).to(device)
 
     # Generate static points
     x_bnd, y_bnd, airfoil_poly = generate_naca_polygon(2000, m, p, t, c)
     x_in, y_in, x_ceil, y_ceil, x_floor, y_floor, x_out, y_out = generate_outer_boundaries(6000)
     x_coloc, y_coloc = generate_collocation_points(60000, airfoil_poly)
+    x_slip, y_slip = torch.cat([x_ceil, x_floor]), torch.cat([y_ceil, y_floor])
+
+    data_targets = load_wall_pressure_data(VTK_FILES, x_bnd, y_bnd)
+
+    def create_loader(x, y, batch_size):
+        dataset = TensorDataset(*tensor_product(x, y, alphas))
+        return DataLoader(dataset, batch_size=batch_size, shuffle=True)
+
+    coloc_loader = create_loader(x_coloc, y_coloc, batch_size=50000)
+    bnd_loader = create_loader(x_bnd, y_bnd, batch_size=5000)
+    inlet_loader = create_loader(x_in, y_in, batch_size=5000)
+    slip_loader = create_loader(x_slip, y_slip, batch_size=5000)
+    out_loader = create_loader(x_out, y_out, batch_size=5000)
+
+    bnd_iter = itertools.cycle(bnd_loader)
+    inlet_iter = itertools.cycle(inlet_loader)
+    slip_iter = itertools.cycle(slip_loader)
+    out_iter = itertools.cycle(out_loader)
 
     model = ViscousOperator(alpha_min_deg=alpha_min_deg, alpha_max_deg=alpha_max_deg, Re=Re).to(device)
     optimiser = torch.optim.Adam(model.parameters(), lr=1e-3)
-    epochs = 60000
+    epochs = 500
 
     scheduler = torch.optim.lr_scheduler.CosineAnnealingLR(optimiser, T_max=epochs, eta_min=1e-6)
-    # scheduler = torch.optim.lr_scheduler.ExponentialLR(optimiser, gamma=0.9999)
     loss_history = []
 
-    n_coloc, n_bnd = x_coloc.shape[0], x_bnd.shape[0]
-    n_in, n_ceil, n_out = x_in.shape[0], x_ceil.shape[0], x_out.shape[0]
-
     for epoch in range(epochs):
-        alpha_coloc = sample_alpha(n_coloc, alpha_min, alpha_max)
-        alpha_bnd = sample_alpha(n_bnd, alpha_min, alpha_max)
-        alpha_in = sample_alpha(n_in, alpha_min, alpha_max)
-        alpha_slip = sample_alpha(n_ceil, alpha_min, alpha_max)
-        alpha_out = sample_alpha(n_out, alpha_min, alpha_max)
+        epoch_loss = 0.0
 
-        optimiser.zero_grad()
+        for a_c, x_c, y_c in coloc_loader:
+            a_b, x_b, y_b = next(bnd_iter)
+            a_i, x_i, y_i = next(inlet_iter)
+            a_s, x_s, y_s = next(slip_iter)
+            a_o, x_o, y_o = next(out_iter)
 
-        loss, terms = compute_loss(
-            model,
-            alpha_coloc, x_coloc, y_coloc,
-            alpha_in, x_in, y_in,
-            alpha_slip, x_ceil, y_ceil, x_floor, y_floor,
-            alpha_out, x_out, y_out,
-            alpha_bnd, x_bnd, y_bnd
-        )
+            optimiser.zero_grad()
+            loss, terms = compute_loss(
+                model,
+                a_c, x_c, y_c,
+                a_i, x_i, y_i,
+                a_s, x_s, y_s,
+                a_o, x_o, y_o,
+                a_b, x_b, y_b,
+                data_targets=data_targets, x_bnd_base=x_bnd, y_bnd_base=y_bnd
+            )
 
-        loss.backward()
-        optimiser.step()
+            loss.backward()
+            optimiser.step()
+            epoch_loss += loss.item()
+
         scheduler.step()
+        loss_history.append(epoch_loss / len(coloc_loader))
 
         if epoch % 10 == 0:
-            loss_history.append(loss.item())
-
-        if epoch % 1000 == 0:
             current_lr = optimiser.param_groups[0]['lr']
-            print(f"Epoch {epoch:5d} | Loss: {loss.item():.6f} | LR: {current_lr:.2e} | "
-                  f"PDE: {terms['PDE']:.5f} | Wall: {terms['Wall']:.5f}")
-        if (epoch + 1) % 1000 == 0:
-            current_lr = optimiser.param_groups[0]['lr']
-            print(f"Epoch {epoch:5d} | Loss: {loss.item():.6f} | LR: {current_lr:.2e} | "
-                  f"PDE: {terms['PDE']:.5f} | Wall: {terms['Wall']:.5f}")
-
-    print("\nEvaluating Final Operator Loss across Re spectrum...")
-    model.eval()
-
-    test_alphas = torch.linspace(alpha_min, alpha_max, steps=10).to(device)
-    total_val_loss = 0.0
-
-    for val_alpha in test_alphas:
-        alpha_coloc_val = torch.full((x_coloc.shape[0], 1), val_alpha.item(), device=device)
-        alpha_bnd_val = torch.full((x_bnd.shape[0], 1), val_alpha.item(), device=device)
-        alpha_in_val = torch.full((x_in.shape[0], 1), val_alpha.item(), device=device)
-        alpha_slip_val = torch.full((x_ceil.shape[0], 1), val_alpha.item(), device=device)
-        alpha_out_val = torch.full((x_out.shape[0], 1), val_alpha.item(), device=device)
-
-        val_loss, val_terms = compute_loss(
-            model,
-            alpha_coloc_val, x_coloc, y_coloc,
-            alpha_in_val, x_in, y_in,
-            alpha_slip_val, x_ceil, y_ceil, x_floor, y_floor,
-            alpha_out_val, x_out, y_out,
-            alpha_bnd_val, x_bnd, y_bnd
-        )
-        print(f"alpha = {np.rad2deg(val_alpha.item()):5.2f} deg | Loss: {val_loss.item():.6f} | "
-              f"PDE: {val_terms['PDE']:.5f}")
-        total_val_loss += val_loss.item()
-
-    print(f"\nAverage Validation Loss across spectrum: {total_val_loss / len(test_alphas):.6f}")
+            avg_loss = epoch_loss / len(coloc_loader)
+            print(f"Epoch {epoch:4d} | Avg Loss: {avg_loss:.6f} | LR: {current_lr:.2e} | "
+                  f"PDE: {terms['PDE']:.5f} | Data: {terms['Data']:.5f}")
 
     os.makedirs('data', exist_ok=True)
-    torch.save(model.state_dict(), f'data/aoa_operator_{tag}.pth')
+    torch.save(model.state_dict(), f'data/operator_minibatch_{tag}.pth')
+    print("Training Complete. Model saved.")
 
-    np.savez(f'data/coloc_points_aoa_{tag}.npz',
-             x=x_coloc.detach().cpu().numpy().flatten(),
-             y=y_coloc.detach().cpu().numpy().flatten())
-
-    np.save('data/loss_history_aoa.npy', np.array(loss_history))
 
 if __name__ == "__main__":
-    train(m=0.0, p=0.0, t=0.12, Re=500.0, alpha_min_deg=-5.0, alpha_max_deg=5.0)
-
-    # train(m=0.02, p=0.4, t=0.12, Re=200.0)
+    train(m=0.0, p=0.0, t=0.12, Re=200.0, alpha_min_deg=-6.0, alpha_max_deg=6.0)
