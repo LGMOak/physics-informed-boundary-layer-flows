@@ -90,6 +90,122 @@ def plot_collocation_distribution(m=0.0, p=0.0, t=0.12,
     return x_coloc, y_coloc, airfoil_poly
 
 
+def generate_collocation_points_alpha(n_points, airfoil_poly, alpha_rad=0.0,
+                                       x_min=-2.0, x_max=5.0, y_min=-3.0, y_max=3.0,
+                                       near_body_scale=0.25, wake_y_scale=0.35,
+                                       wake_x_center=1.5, wake_x_scale=2.0,
+                                       floor_prob=0.05, oversample=3.0, max_rounds=25):
+    """
+    Alpha-aware version of naca_operator.generate_collocation_points. The
+    only change: the wake kernel is evaluated in coordinates rotated by
+    alpha_rad, so its dense corridor tracks the true (tilted) wake direction
+    instead of always hugging y=0. near-body kernel is untouched since it's
+    already alpha-independent (distance to the foil doesn't care about
+    inflow angle).
+
+    (x - wake_x_center, y) is rotated by -alpha_rad, i.e. into the frame
+    where the wake direction IS the local x-axis -- this matches the
+    "rotate the inflow, not the geometry" convention used everywhere else
+    (model, compute_pde_residuals): the wake trails along the inflow
+    direction (cos a, sin a), so we measure "along-wake" / "across-wake"
+    distance relative to that direction, not relative to the raw grid axes.
+    """
+    floor_prob = floor_prob
+    cos_a, sin_a = np.cos(alpha_rad), np.sin(alpha_rad)
+
+    accepted_x, accepted_y = [], []
+    n_have = 0
+    rounds = 0
+
+    while n_have < n_points and rounds < max_rounds:
+        n_draw = int((n_points - n_have) * oversample) + 200
+        x = np.random.uniform(x_min, x_max, n_draw)
+        y = np.random.uniform(y_min, y_max, n_draw)
+        pts = shapely.points(x, y)
+
+        inside_mask = shapely.contains(airfoil_poly, pts)
+        dist = shapely.distance(airfoil_poly, pts)
+        near_body_prob = np.exp(-dist / near_body_scale)
+
+        # project onto the (rotated) wake axis: d_wake = along-wake distance
+        # from wake_x_center, y_perp = across-wake (transverse) distance
+        dx = x - wake_x_center
+        d_wake = cos_a * dx + sin_a * y
+        y_perp = -sin_a * dx + cos_a * y
+        wake_prob = np.exp(-np.abs(y_perp) / wake_y_scale) * np.exp(-((d_wake) / wake_x_scale) ** 2)
+
+        accept_prob = np.maximum(np.maximum(near_body_prob, wake_prob), floor_prob)
+
+        u = np.random.uniform(0, 1, n_draw)
+        keep = (~inside_mask) & (u < accept_prob)
+
+        accepted_x.append(x[keep])
+        accepted_y.append(y[keep])
+        n_have += keep.sum()
+        rounds += 1
+
+    x_all = np.concatenate(accepted_x)[:n_points]
+    y_all = np.concatenate(accepted_y)[:n_points]
+
+    if len(x_all) < n_points:
+        raise RuntimeError(f"Only collected {len(x_all)}/{n_points} points after {max_rounds} rounds.")
+
+    return x_all, y_all
+
+
+def plot_collocation_distribution_alpha(m=0.0, p=0.0, t=0.12, alpha_deg_list=(-6.0, 0.0, 6.0),
+                                        x_min=-2.0, x_max=5.0, y_min=-3.0, y_max=3.0,
+                                        near_body_scale=0.25, wake_y_scale=0.35,
+                                        wake_x_center=1.5, wake_x_scale=2.0, floor_prob=0.05,
+                                        n_grid=400, n_sample_points=15000):
+    """
+    Same idea as plot_collocation_distribution, but side-by-side across
+    several alpha values, using the rotated wake kernel above. This is the
+    thing to eyeball before touching naca_operator.py: does the dense wake
+    corridor visibly tilt with alpha now, instead of staying pinned at y=0?
+    """
+    xb, yb, airfoil_poly = generate_naca_polygon(num_points=600, m=m, p=p, t=t)
+    xb_plot = xb.cpu().numpy().flatten()
+    yb_plot = yb.cpu().numpy().flatten()
+
+    n = len(alpha_deg_list)
+    fig, axes = plt.subplots(1, n, figsize=(6 * n, 6), sharex=True, sharey=True)
+    if n == 1:
+        axes = [axes]
+
+    for ax, alpha_deg in zip(axes, alpha_deg_list):
+        alpha_rad = np.deg2rad(alpha_deg)
+        x_s, y_s = generate_collocation_points_alpha(
+            n_sample_points, airfoil_poly, alpha_rad=alpha_rad,
+            x_min=x_min, x_max=x_max, y_min=y_min, y_max=y_max,
+            near_body_scale=near_body_scale, wake_y_scale=wake_y_scale,
+            wake_x_center=wake_x_center, wake_x_scale=wake_x_scale, floor_prob=floor_prob)
+
+        ax.scatter(x_s, y_s, s=1, alpha=0.3, color='blue')
+        ax.plot(xb_plot, yb_plot, color='black', linewidth=2)
+        ax.fill(xb_plot, yb_plot, color='white', zorder=5)
+
+        # overlay the nominal wake centerline (y = tan(alpha) * (x - wake_x_center)
+        # in the un-rotated sense, i.e. the line through the LE at angle alpha)
+        x_line = np.linspace(x_min, x_max, 50)
+        y_line = np.tan(alpha_rad) * x_line
+        ax.plot(x_line, y_line, color='red', linestyle='--', linewidth=1, alpha=0.7,
+                label='nominal wake direction')
+
+        ax.set_xlim(x_min, x_max)
+        ax.set_ylim(y_min, y_max)
+        ax.set_title(f'alpha = {alpha_deg:.1f}°')
+        ax.set_xlabel('x')
+        ax.set_aspect('equal')
+    axes[0].set_ylabel('y')
+    axes[0].legend(fontsize=8, loc='upper right')
+
+    plt.tight_layout()
+    os.makedirs('figures', exist_ok=True)
+    plt.savefig('figures/collocation_density_check_alpha.png', dpi=150)
+    plt.show()
+
+
 def plot_loss_history(loss_path='data/loss_history.npy',
                        log_interval=10,  # matches `if epoch % 10 == 0: loss_history.append(...)`
                        restart_epochs=(4000, 12000, 28000),
@@ -213,6 +329,16 @@ def report_point_budget_split(x, y, airfoil_poly, near_body_scale=0.25, wake_y_s
 
 if __name__ == "__main__":
     os.makedirs('figures', exist_ok=True)
+
+    # Playground check: does the wake corridor tilt with alpha now?
+    plot_collocation_distribution_alpha(
+        alpha_deg_list=(-6.0, 0.0, 6.0),
+        near_body_scale=0.25,
+        wake_x_center=1.5,
+        wake_x_scale=3.0,
+        wake_y_scale=0.65,
+        floor_prob=0.1,
+    )
 
     x_coloc, y_coloc, airfoil_poly = plot_collocation_distribution(
         near_body_scale=0.25,

@@ -59,7 +59,7 @@ def generate_naca_polygon(num_points=600, m=0.0, p=0.0, t=0.12, c=1.0):
     to_tensor = lambda arr: torch.tensor(arr[:-1], dtype=torch.float32).view(-1, 1).to(device)
     return to_tensor(xb), to_tensor(yb), airfoil_poly
 
-def generate_collocation_points(n_points, airfoil_poly,
+def generate_collocation_points(n_points, airfoil_poly, alpha_rad=0.0,
                                 x_min=-2.0, x_max=5.0, y_min=-3.0, y_max=3.0, near_body_scale=0.25, wake_y_scale=1.1,
                                 wake_x_center=1.5, wake_x_scale=2.0, oversample=3.0, max_rounds=25):
     """
@@ -71,6 +71,7 @@ def generate_collocation_points(n_points, airfoil_poly,
     plus constant floor for background
     """
     floor_prob = 0.20
+    cos_a, sin_a = np.cos(alpha_rad), np.sin(alpha_rad)
 
     accepted_x, accepted_y = [], []
     n_have = 0
@@ -84,10 +85,13 @@ def generate_collocation_points(n_points, airfoil_poly,
 
         inside_mask = shapely.contains(airfoil_poly, pts)
         dist = shapely.distance(airfoil_poly, pts)
-
         near_body_prob = np.exp(-dist / near_body_scale)
-        wake_prob = (np.exp(-np.abs(y) / wake_y_scale) *
-                     np.exp(-((x - wake_x_center) / wake_x_scale) ** 2))
+
+        dx = x - wake_x_center
+        d_wake = cos_a * dx + sin_a * y
+        y_perp = -sin_a * dx + cos_a * y
+        wake_prob = (np.exp(-np.abs(y_perp) / wake_y_scale) *
+                     np.exp(-(d_wake / wake_x_scale) ** 2))
 
         accept_prob = np.maximum(np.maximum(near_body_prob, wake_prob), floor_prob)
 
@@ -111,6 +115,24 @@ def generate_collocation_points(n_points, airfoil_poly,
     to_tensor = lambda arr: torch.tensor(arr, dtype=torch.float32).view(-1, 1).to(device)
     return to_tensor(x_all), to_tensor(y_all)
 
+def generate_collocation_points_per_alpha(n_points_per_alpha, airfoil_poly, alphas_rad,
+                                          **kwargs):
+    """
+    Calls generate_collocation_points once per training alpha and
+    concatenates the results, tagging each block with its alpha
+
+    Returns (a_coloc, x_coloc, y_coloc), each shape (n_points_per_alpha * len(alphas_rad), 1).
+    """
+    alphas_np = alphas_rad.detach().cpu().numpy().flatten() if torch.is_tensor(alphas_rad) else np.asarray(alphas_rad).flatten()
+
+    x_blocks, y_blocks, a_blocks = [], [], []
+    for a in alphas_np:
+        x_a, y_a = generate_collocation_points(n_points_per_alpha, airfoil_poly, alpha_rad=float(a), **kwargs)
+        x_blocks.append(x_a)
+        y_blocks.append(y_a)
+        a_blocks.append(torch.full_like(x_a, float(a)))
+
+    return torch.cat(a_blocks, dim=0), torch.cat(x_blocks, dim=0), torch.cat(y_blocks, dim=0)
 
 def generate_outer_boundaries(n_points=1000, x_min=-2.0, x_max=5.0, y_min=-3.0, y_max=3.0):
     to_tensor = lambda arr: torch.tensor(arr, dtype=torch.float32).view(-1, 1).to(device)
@@ -326,8 +348,9 @@ def train(m=0.0, p=0.0, t=0.12, Re=500.0, alpha_min_deg=-6.0, alpha_max_deg=6.0)
     # Generate static points
     x_bnd, y_bnd, airfoil_poly = generate_naca_polygon(2000, m, p, t, c)
     x_in, y_in, x_ceil, y_ceil, x_floor, y_floor, x_out, y_out = generate_outer_boundaries(6000)
-    x_coloc, y_coloc = generate_collocation_points(60000, airfoil_poly)
     x_slip, y_slip = torch.cat([x_ceil, x_floor]), torch.cat([y_ceil, y_floor])
+
+    a_coloc, x_coloc, y_coloc = generate_collocation_points_per_alpha(60000, airfoil_poly, alphas)
 
     data_targets = load_wall_pressure_data(VTK_FILES, x_bnd, y_bnd)
 
@@ -335,7 +358,7 @@ def train(m=0.0, p=0.0, t=0.12, Re=500.0, alpha_min_deg=-6.0, alpha_max_deg=6.0)
         dataset = TensorDataset(*tensor_product(x, y, alphas))
         return DataLoader(dataset, batch_size=batch_size, shuffle=True)
 
-    coloc_loader = create_loader(x_coloc, y_coloc, batch_size=50000)
+    coloc_loader = DataLoader(TensorDataset(a_coloc, x_coloc, y_coloc), batch_size=50000, shuffle=True)
     bnd_loader = create_loader(x_bnd, y_bnd, batch_size=5000)
     inlet_loader = create_loader(x_in, y_in, batch_size=5000)
     slip_loader = create_loader(x_slip, y_slip, batch_size=5000)
@@ -348,10 +371,11 @@ def train(m=0.0, p=0.0, t=0.12, Re=500.0, alpha_min_deg=-6.0, alpha_max_deg=6.0)
 
     model = ViscousOperator(alpha_min_deg=alpha_min_deg, alpha_max_deg=alpha_max_deg, Re=Re).to(device)
     optimiser = torch.optim.Adam(model.parameters(), lr=1e-3)
-    epochs = 500
+    epochs = 750
 
     scheduler = torch.optim.lr_scheduler.CosineAnnealingLR(optimiser, T_max=epochs, eta_min=1e-6)
     loss_history = []
+    term_history = {'PDE': [], 'Wall': [], 'Data': []}
 
     for epoch in range(epochs):
         bnd_iter = itertools.cycle(bnd_loader)
@@ -360,6 +384,7 @@ def train(m=0.0, p=0.0, t=0.12, Re=500.0, alpha_min_deg=-6.0, alpha_max_deg=6.0)
         out_iter = itertools.cycle(out_loader)
 
         epoch_loss = 0.0
+        epoch_terms = {'PDE': 0.0, 'Wall': 0.0, 'Data': 0.0}
 
         for a_c, x_c, y_c in coloc_loader:
             a_b, x_b, y_b = next(bnd_iter)
@@ -381,18 +406,27 @@ def train(m=0.0, p=0.0, t=0.12, Re=500.0, alpha_min_deg=-6.0, alpha_max_deg=6.0)
             loss.backward()
             optimiser.step()
             epoch_loss += loss.item()
+            for k in epoch_terms:
+                epoch_terms[k] += terms[k]
 
         scheduler.step()
-        loss_history.append(epoch_loss / len(coloc_loader))
+        n_batches = len(coloc_loader)
+        loss_history.append(epoch_loss / n_batches)
+
+        for k in term_history:
+            term_history[k].append(epoch_terms[k] / n_batches)
 
         if epoch % 10 == 0:
             current_lr = optimiser.param_groups[0]['lr']
-            avg_loss = epoch_loss / len(coloc_loader)
+            avg_loss = epoch_loss / n_batches
             print(f"Epoch {epoch:4d} | Avg Loss: {avg_loss:.6f} | LR: {current_lr:.2e} | "
                   f"PDE: {terms['PDE']:.5f} | Data: {terms['Data']:.5f}")
 
     os.makedirs('data', exist_ok=True)
     torch.save(model.state_dict(), f'data/operator_minibatch_{tag}.pth')
+    np.save(f'data/loss_history_{tag}.npy', np.array(loss_history))
+    np.savez(f'data/term_history_{tag}.npz', **{k: np.array(v) for k, v in term_history.items()})
+
     print("Training Complete. Model saved.")
 
 
