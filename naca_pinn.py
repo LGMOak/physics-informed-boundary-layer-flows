@@ -304,7 +304,7 @@ def train(m=0.0, p=0.0, t=0.12, Re=200.0):
     )
     epochs = 20000
 
-    rad_start_epoch = 4000
+    rad_start_epoch = 2000
     rad_interval = 200
     n_add_per_rad = 100
     rad_stop_epoch = 16000
