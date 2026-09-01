@@ -1,4 +1,5 @@
 import os
+import re
 import torch
 import numpy as np
 import pyvista as pv
@@ -8,10 +9,44 @@ import shapely
 
 from naca_pinn import ViscousPINN, generate_naca_polygon, device
 
+# ---------------------------------------------------------------------------
+# Shared constants
+# ---------------------------------------------------------------------------
 
-def compare_foam_and_pinn(vtk_path, model_path, Re=200.0, m=0.0, p=0.0, t=0.12, resolution=200,
-                           x_range=(-2, 5.0), y_range=(-3, 3)):
-    print("Loading OpenFOAM VTK data...")
+METHOD_TAGS = {
+    1: "pure_uniform",
+    2: "uniform_boxes",
+    3: "uniform_rad",
+    4: "rejection_weights",
+}
+METHOD_LABELS = {
+    1: "Uniform",
+    2: "Uniform Boxes",
+    3: "Uniform + RAD",
+    4: "Rejection + Dyn. Weights",
+}
+FIELD_LABELS = ["u", "v", "p"]
+FIGURES_DIR = "figures"
+
+os.makedirs(FIGURES_DIR, exist_ok=True)
+
+
+def run_tag(m, p, t, Re, method):
+    tag = f"{int(m * 100)}{int(p * 10)}{int(t * 100):02d}"
+    return f"{tag}_Re{int(Re)}_{METHOD_TAGS[method]}"
+
+
+# ---------------------------------------------------------------------------
+# Core evaluation: PINN vs OpenFOAM on a shared grid
+# ---------------------------------------------------------------------------
+
+def evaluate_pinn_vs_foam(vtk_path, model_path, Re, m, p, t, resolution=250,
+                           x_range=(-2.0, 5.0), y_range=(-3.0, 3.0)):
+    """Interpolates OpenFOAM data and evaluates the PINN on a shared grid.
+
+    Returns a dict of grids (X, Y, foam/pinn/err per field) and scalar
+    NRMSE/RMSE metrics. Airfoil interior is masked to NaN in all grids.
+    """
     mesh = pv.read(vtk_path)
     centers = mesh.cell_centers().points
     x_foam, y_foam = centers[:, 0], centers[:, 1]
@@ -20,7 +55,6 @@ def compare_foam_and_pinn(vtk_path, model_path, Re=200.0, m=0.0, p=0.0, t=0.12, 
     u_foam_data, v_foam_data = U_foam[:, 0], U_foam[:, 1]
     p_foam_data = mesh.cell_data['p']
 
-    print("Loading PINN model...")
     model = ViscousPINN(Re=Re).to(device)
     model.load_state_dict(torch.load(model_path, map_location=device))
     model.eval()
@@ -29,13 +63,13 @@ def compare_foam_and_pinn(vtk_path, model_path, Re=200.0, m=0.0, p=0.0, t=0.12, 
     y_grid = np.linspace(*y_range, resolution)
     X, Y = np.meshgrid(x_grid, y_grid)
 
-    print("Interpolating OpenFOAM data onto grid...")
     points = np.column_stack((x_foam, y_foam))
-    U_foam_grid = griddata(points, u_foam_data, (X, Y), method='linear')
-    V_foam_grid = griddata(points, v_foam_data, (X, Y), method='linear')
-    P_foam_grid = griddata(points, p_foam_data, (X, Y), method='linear')
+    foam_grids = {
+        'u': griddata(points, u_foam_data, (X, Y), method='linear'),
+        'v': griddata(points, v_foam_data, (X, Y), method='linear'),
+        'p': griddata(points, p_foam_data, (X, Y), method='linear'),
+    }
 
-    print("Evaluating PINN on grid...")
     x_flat, y_flat = X.flatten(), Y.flatten()
     x_t = torch.tensor(x_flat, dtype=torch.float32).view(-1, 1).to(device)
     y_t = torch.tensor(y_flat, dtype=torch.float32).view(-1, 1).to(device)
@@ -43,38 +77,59 @@ def compare_foam_and_pinn(vtk_path, model_path, Re=200.0, m=0.0, p=0.0, t=0.12, 
     with torch.no_grad():
         u_pinn, v_pinn, p_pinn = model(x_t, y_t)
 
-    U_pinn_grid = u_pinn.cpu().numpy().reshape(X.shape)
-    V_pinn_grid = v_pinn.cpu().numpy().reshape(X.shape)
-    P_pinn_grid = p_pinn.cpu().numpy().reshape(X.shape)
+    pinn_grids = {
+        'u': u_pinn.cpu().numpy().reshape(X.shape),
+        'v': v_pinn.cpu().numpy().reshape(X.shape),
+        'p': p_pinn.cpu().numpy().reshape(X.shape),
+    }
 
-    # Mask the interior of the airfoil in both fields
     _, _, airfoil_poly = generate_naca_polygon(num_points=600, m=m, p=p, t=t)
     test_points = shapely.points(x_flat, y_flat)
     is_inside = shapely.contains(airfoil_poly, test_points).reshape(X.shape)
 
-    for grid in [U_foam_grid, V_foam_grid, P_foam_grid, U_pinn_grid, V_pinn_grid, P_pinn_grid]:
+    for grid in list(foam_grids.values()) + list(pinn_grids.values()):
         grid[is_inside] = np.nan
 
-    Err_U = np.abs(U_foam_grid - U_pinn_grid)
-    Err_V = np.abs(V_foam_grid - V_pinn_grid)
-    Err_P = np.abs(P_foam_grid - P_pinn_grid)
+    def nrmse(foam_grid, pinn_grid):
+        valid = ~np.isnan(foam_grid) & ~np.isnan(pinn_grid)
+        rmse = np.sqrt(np.mean((foam_grid[valid] - pinn_grid[valid]) ** 2))
+        val_range = np.max(foam_grid[valid]) - np.min(foam_grid[valid])
+        return rmse / val_range if val_range > 0 else np.nan
 
-    print("Generating comparison plots...")
-    fields = [
-        (U_foam_grid, U_pinn_grid, Err_U, 'Streamwise Velocity (u)', 'RdYlBu_r'),
-        (V_foam_grid, V_pinn_grid, Err_V, 'Transverse Velocity (v)', 'RdBu_r'),
-        (P_foam_grid, P_pinn_grid, Err_P, 'Pressure (p)', 'coolwarm'),
-    ]
+    err_grids = {f: np.abs(foam_grids[f] - pinn_grids[f]) for f in FIELD_LABELS}
+    rmse = {f: np.sqrt(np.nanmean(err_grids[f] ** 2)) for f in FIELD_LABELS}
+    nrmse_vals = {f: nrmse(foam_grids[f], pinn_grids[f]) for f in FIELD_LABELS}
 
+    return {
+        'X': X, 'Y': Y,
+        'foam': foam_grids, 'pinn': pinn_grids, 'err': err_grids,
+        'rmse': rmse, 'nrmse': nrmse_vals,
+        'airfoil_poly': airfoil_poly,
+    }
+
+
+# ---------------------------------------------------------------------------
+# Per-method field comparison plot (3 rows: u, v, p x 3 cols: FOAM/PINN/Err)
+# ---------------------------------------------------------------------------
+
+def plot_field_comparison(result, method, m, p, t, Re, save=True):
+    X, Y = result['X'], result['Y']
+    airfoil_poly = result['airfoil_poly']
     poly_x, poly_y = airfoil_poly.exterior.xy
+
+    field_meta = [
+        ('u', 'Streamwise Velocity (u)', 'RdYlBu_r'),
+        ('v', 'Transverse Velocity (v)', 'RdBu_r'),
+        ('p', 'Pressure (p)', 'coolwarm'),
+    ]
 
     fig, axes = plt.subplots(3, 3, figsize=(15, 12), sharex=True, sharey=True)
     for ax, col in zip(axes[0], ['OpenFOAM (Truth)', 'PINN (Prediction)', 'Absolute Error']):
         ax.set_title(col, fontsize=14, fontweight='bold')
 
-    for i, (foam, pinn, err, title, cmap) in enumerate(fields):
-        vmin = np.nanmin([foam, pinn])
-        vmax = np.nanmax([foam, pinn])
+    for i, (key, title, cmap) in enumerate(field_meta):
+        foam, pinn, err = result['foam'][key], result['pinn'][key], result['err'][key]
+        vmin, vmax = np.nanmin([foam, pinn]), np.nanmax([foam, pinn])
 
         axes[i, 0].contourf(X, Y, foam, levels=50, cmap=cmap, vmin=vmin, vmax=vmax)
         axes[i, 0].set_ylabel(title + '\n$y$', fontsize=12)
@@ -93,59 +148,224 @@ def compare_foam_and_pinn(vtk_path, model_path, Re=200.0, m=0.0, p=0.0, t=0.12, 
     for ax in axes[-1, :]:
         ax.set_xlabel('$x$', fontsize=12)
 
-    tag = f"{int(m * 100)}{int(p * 10)}{int(t * 100):02d}"
-    os.makedirs('figures', exist_ok=True)
-    out_path = f'figures/foam_vs_pinn_{tag}_Re{int(Re)}_unif.png'
+    nrmse = result['nrmse']
+    fig.suptitle(
+        f"{METHOD_LABELS[method]} | NRMSE u={nrmse['u']:.2%} v={nrmse['v']:.2%} p={nrmse['p']:.2%}",
+        fontsize=13, y=1.01
+    )
+
     plt.tight_layout()
-    plt.savefig(out_path, dpi=150, bbox_inches='tight')
-    print(f"Saved {out_path}")
+    if save:
+        tag = run_tag(m, p, t, Re, method)
+        out_path = f"{FIGURES_DIR}/foam_vs_pinn_{tag}.png"
+        plt.savefig(out_path, dpi=150, bbox_inches='tight')
+        print(f"Saved {out_path}")
+    return fig
 
-    rmse_u = np.sqrt(np.nanmean(Err_U ** 2))
-    rmse_v = np.sqrt(np.nanmean(Err_V ** 2))
-    rmse_p = np.sqrt(np.nanmean(Err_P ** 2))
-    print(f"RMSE  u: {rmse_u:.4f}   v: {rmse_v:.4f}   p: {rmse_p:.4f}")
 
-    def nrmse(foam_grid, pinn_grid):
-        valid = ~np.isnan(foam_grid) & ~np.isnan(pinn_grid)
-        rmse = np.sqrt(np.mean((foam_grid[valid] - pinn_grid[valid]) ** 2))
-        val_range = np.max(foam_grid[valid]) - np.min(foam_grid[valid])
-        return rmse / val_range if val_range > 0 else np.nan
+# ---------------------------------------------------------------------------
+# Cross-method NRMSE summary (the headline sampling-strategy result)
+# ---------------------------------------------------------------------------
 
-    l2_u = nrmse(U_foam_grid, U_pinn_grid)
-    l2_v = nrmse(V_foam_grid, V_pinn_grid)
-    l2_p = nrmse(P_foam_grid, P_pinn_grid)
+def plot_nrmse_summary(nrmse_by_method, save=True):
+    """nrmse_by_method: dict[method_int] -> {'u':.., 'v':.., 'p':..}"""
+    methods = sorted(nrmse_by_method.keys())
+    labels = [METHOD_LABELS[m] for m in methods]
+    x = np.arange(len(methods))
+    width = 0.25
 
-    print(f"NRMSE         u: {l2_u:.4%}   v: {l2_v:.4%}   p: {l2_p:.4%}")
+    fig, ax = plt.subplots(figsize=(9, 5.5))
+    for i, field in enumerate(FIELD_LABELS):
+        vals = [nrmse_by_method[m][field] * 100 for m in methods]
+        bars = ax.bar(x + (i - 1) * width, vals, width, label=f"${field}$")
+        ax.bar_label(bars, fmt='%.1f%%', fontsize=8, padding=2)
 
-    plt.show()
+    ax.set_xticks(x)
+    ax.set_xticklabels(labels, rotation=15, ha='right')
+    ax.set_ylabel('NRMSE (%)')
+    ax.set_title('Field Reconstruction Error by Sampling Strategy (vs. OpenFOAM)')
+    ax.legend()
+    ax.set_yscale('log')
+    ax.grid(axis='y', alpha=0.3, which='both')
+
+    plt.tight_layout()
+    if save:
+        out_path = f"{FIGURES_DIR}/nrmse_summary_by_method.png"
+        plt.savefig(out_path, dpi=150, bbox_inches='tight')
+        print(f"Saved {out_path}")
+    return fig
+
+
+# ---------------------------------------------------------------------------
+# Parse stdout training log for per-epoch self-reported loss curves
+# ---------------------------------------------------------------------------
+
+LOG_HEADER_RE = re.compile(r"Training Viscous NACA .* \| Method (\d+): (\w+)")
+LOG_EPOCH_RE = re.compile(
+    r"Epoch\s+(\d+)\s+\|\s+Loss:\s+([\d.eE+-]+)\s+\|\s+LR:\s+([\d.eE+-]+)\s+\|\s+"
+    r"Cont:\s+([\d.eE+-]+)\s+\|\s+MomX:\s+([\d.eE+-]+)\s+\|\s+MomY:\s+([\d.eE+-]+)\s+\|\s+"
+    r"Wall:\s+([\d.eE+-]+)\s+\|\s+Inlet:\s+([\d.eE+-]+)\s+\|\s+Outlet:\s+([\d.eE+-]+)"
+)
+
+
+def parse_training_log(log_path):
+    """Returns dict[method_int] -> {'epoch': [...], 'loss': [...], 'lr': [...]}."""
+    curves = {}
+    current_method = None
+    with open(log_path, 'r') as f:
+        for line in f:
+            header_match = LOG_HEADER_RE.search(line)
+            if header_match:
+                current_method = int(header_match.group(1))
+                curves.setdefault(current_method, {'epoch': [], 'loss': [], 'lr': []})
+                continue
+            epoch_match = LOG_EPOCH_RE.search(line)
+            if epoch_match and current_method is not None:
+                epoch, loss, lr = epoch_match.group(1), epoch_match.group(2), epoch_match.group(3)
+                curves[current_method]['epoch'].append(int(epoch))
+                curves[current_method]['loss'].append(float(loss))
+                curves[current_method]['lr'].append(float(lr))
+    return curves
+
+
+def plot_loss_curves(curves, save=True):
+    fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(13, 5))
+
+    for method, data in sorted(curves.items()):
+        ax1.plot(data['epoch'], data['loss'], label=METHOD_LABELS[method])
+        ax2.plot(data['epoch'], data['lr'], label=METHOD_LABELS[method])
+
+    ax1.set_yscale('log')
+    ax1.set_xlabel('Epoch')
+    ax1.set_ylabel('Self-Reported Total Loss')
+    ax1.set_title('Training Loss (Adam Phase)')
+    ax1.legend(fontsize=9)
+    ax1.grid(alpha=0.3, which='both')
+
+    ax2.set_yscale('log')
+    ax2.set_xlabel('Epoch')
+    ax2.set_ylabel('Learning Rate')
+    ax2.set_title('ReduceLROnPlateau Schedule')
+    ax2.legend(fontsize=9)
+    ax2.grid(alpha=0.3, which='both')
+
+    plt.tight_layout()
+    if save:
+        out_path = f"{FIGURES_DIR}/loss_curves_by_method.png"
+        plt.savefig(out_path, dpi=150, bbox_inches='tight')
+        print(f"Saved {out_path}")
+    return fig
+
+
+# ---------------------------------------------------------------------------
+# Collocation point density comparison across sampling strategies
+# ---------------------------------------------------------------------------
+
+def plot_collocation_distributions(coloc_paths, airfoil_poly, save=True,
+                                    x_range=(-2.0, 5.0), y_range=(-3.0, 3.0)):
+    """coloc_paths: dict[method_int] -> path to coloc_points_*.npz"""
+    methods = sorted(coloc_paths.keys())
+    fig, axes = plt.subplots(1, len(methods), figsize=(5 * len(methods), 5), sharey=True)
+    if len(methods) == 1:
+        axes = [axes]
+
+    poly_x, poly_y = airfoil_poly.exterior.xy
+
+    for ax, method in zip(axes, methods):
+        data = np.load(coloc_paths[method])
+        ax.scatter(data['x'], data['y'], s=0.5, alpha=0.25, color='steelblue', rasterized=True)
+        ax.plot(poly_x, poly_y, color='black', linewidth=1.2)
+        ax.fill(poly_x, poly_y, color='white')
+        ax.set_title(METHOD_LABELS[method], fontsize=11)
+        ax.set_xlim(*x_range)
+        ax.set_ylim(*y_range)
+        ax.set_aspect('equal')
+        ax.set_xlabel('$x$')
+
+    axes[0].set_ylabel('$y$')
+    fig.suptitle('Collocation Point Distributions by Sampling Strategy', y=1.02, fontsize=13)
+
+    plt.tight_layout()
+    if save:
+        out_path = f"{FIGURES_DIR}/collocation_distributions.png"
+        plt.savefig(out_path, dpi=150, bbox_inches='tight')
+        print(f"Saved {out_path}")
+    return fig
+
+
+# ---------------------------------------------------------------------------
+# Orchestration
+# ---------------------------------------------------------------------------
+
+def compare_foam_and_pinn(vtk_path, model_path, Re=200.0, m=0.0, p=0.0, t=0.12, resolution=200,
+                           x_range=(-2, 5.0), y_range=(-3, 3), method=4, show=True):
+    """Single-method entry point kept for backward compatibility with the
+    original script. Prints RMSE/NRMSE and saves the field comparison plot."""
+    result = evaluate_pinn_vs_foam(vtk_path, model_path, Re, m, p, t, resolution, x_range, y_range)
+    print(f"RMSE  u: {result['rmse']['u']:.4f}   v: {result['rmse']['v']:.4f}   p: {result['rmse']['p']:.4f}")
+    print(f"NRMSE u: {result['nrmse']['u']:.4%}   v: {result['nrmse']['v']:.4%}   p: {result['nrmse']['p']:.4%}")
+    plot_field_comparison(result, method, m, p, t, Re)
+    if show:
+        plt.show()
+    return result
+
+
+def compare_all_methods(vtk_path, m=0.0, p=0.0, t=0.12, Re=200.0, resolution=200,
+                         x_range=(-2, 5.0), y_range=(-3, 3), log_path="naca_pinn.out", show=True):
+    """Runs the full sampling-strategy comparison: per-method field plots,
+    cross-method NRMSE summary, loss-curve comparison, and collocation
+    density plots. Skips methods whose model file is missing."""
+    nrmse_by_method = {}
+    coloc_paths = {}
+    airfoil_poly = None
+
+    for method in METHOD_TAGS:
+        tag = run_tag(m, p, t, Re, method)
+        model_path = f"data/viscous_pinn_{tag}.pth"
+        coloc_path = f"data/coloc_points_{tag}.npz"
+
+        if not os.path.exists(model_path):
+            print(f"Skipping method {method} ({METHOD_TAGS[method]}): {model_path} not found.")
+            continue
+
+        print(f"\nEvaluating method {method} ({METHOD_TAGS[method]})...")
+        result = evaluate_pinn_vs_foam(vtk_path, model_path, Re, m, p, t, resolution, x_range, y_range)
+        print(f"  RMSE  u: {result['rmse']['u']:.4f}   v: {result['rmse']['v']:.4f}   p: {result['rmse']['p']:.4f}")
+        print(f"  NRMSE u: {result['nrmse']['u']:.4%}   v: {result['nrmse']['v']:.4%}   p: {result['nrmse']['p']:.4%}")
+
+        plot_field_comparison(result, method, m, p, t, Re)
+        nrmse_by_method[method] = result['nrmse']
+        airfoil_poly = result['airfoil_poly']
+
+        if os.path.exists(coloc_path):
+            coloc_paths[method] = coloc_path
+
+    if nrmse_by_method:
+        plot_nrmse_summary(nrmse_by_method)
+
+    # if os.path.exists(log_path):
+    #     curves = parse_training_log(log_path)
+    #     if curves:
+    #         plot_loss_curves(curves)
+    # else:
+    #     print(f"Log file {log_path} not found, skipping loss-curve plot.")
+
+    if coloc_paths and airfoil_poly is not None:
+        plot_collocation_distributions(coloc_paths, airfoil_poly, x_range=x_range, y_range=y_range)
+
+    if show:
+        plt.show()
+
+    return nrmse_by_method
+
 
 if __name__ == "__main__":
     VTK_FILE = "data/openFOAM_2487.vtk"
-    TAG = "0012"
-    RE = 200.0
-    PINN_MODEL = f"data/viscous_pinn_{TAG}_Re{int(RE)}_unif.pth"
 
-    compare_foam_and_pinn(
+    compare_all_methods(
         vtk_path=VTK_FILE,
-        model_path=PINN_MODEL,
-        Re=RE,
+        m=0.0, p=0.0, t=0.12,
+        Re=200.0,
         resolution=250,
-        m=0.0,
-        p=0.0,
-        t=0.12
+        log_path="naca_pinn.out",
     )
-
-    # VTK_FILE = "data/openFOAM_2035.vtk"
-    # TAG = "2412"
-    # RE = 200.0
-    # PINN_MODEL = f"data/viscous_pinn_{TAG}_Re{int(RE)}_rej.pth"
-    #
-    # compare_foam_and_pinn(
-    #     vtk_path=VTK_FILE,
-    #     model_path=PINN_MODEL,
-    #     Re=RE,
-    #     resolution=250,
-    #     m=0.02,
-    #     p=0.4,
-    #     t=0.12
-    # )

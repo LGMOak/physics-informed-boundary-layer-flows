@@ -134,10 +134,10 @@ if __name__ == "__main__":
 
     plot_collocation_distribution(
         m=0.0, p=0.0, t=0.12,
-        near_body_scale=0.20,
-        wake_y_scale=1.0,
-        wake_x_center=2.0,
-        wake_x_scale=2.0,
+        near_body_scale=0.25,
+        wake_y_scale=1.1,
+        wake_x_center=1.5,
+        wake_x_scale=3.5,
         le_x_center=-0.1,
         le_x_scale=0.0,
         le_y_scale=0.0,

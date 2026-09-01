@@ -16,13 +16,10 @@ USE_RAD = True
 X_MIN, X_MAX = -2.0, 5.0
 Y_MIN, Y_MAX = -3.0, 3.0
 
-NEAR_BODY_SCALE = 0.3
-WAKE_Y_SCALE = 0.60
+NEAR_BODY_SCALE = 0.25
+WAKE_Y_SCALE = 1.10
 WAKE_X_CENTRE = 1.5
 WAKE_X_SCALE = 3.5
-LE_X_CENTRE = -0.1
-LE_X_SCALE = 2.0
-LE_Y_SCALE = 0.50
 FLOOR_PROB = 0.20
 
 
@@ -72,12 +69,37 @@ def generate_collocation_points_uniform(n_points, airfoil_poly, x_min=X_MIN, x_m
     to_tensor = lambda arr: torch.tensor(arr, dtype=torch.float32).view(-1, 1).to(device)
     return to_tensor(x_val), to_tensor(y_val)
 
+def generate_collocation_points_boxes(n_points, airfoil_poly, x_min=X_MIN, x_max=X_MAX, y_min=Y_MIN, y_max=Y_MAX):
+    """Method 2: Uniform bounding boxes. Budgets points into distinct spatial regions."""
+    n_foil = int(0.35 * n_points)
+    n_wake = int(0.35 * n_points)
+    n_ambient = n_points - n_foil - n_wake
+
+    def sample_box(n, bx_min, bx_max, by_min, by_max):
+        n_draw = int(n * 1.5) + 100
+        bx = np.random.uniform(bx_min, bx_max, n_draw)
+        by = np.random.uniform(by_min, by_max, n_draw)
+        pts = shapely.points(bx, by)
+        mask = ~shapely.contains(airfoil_poly, pts)
+        return bx[mask][:n], by[mask][:n]
+
+    # Foil bounding box
+    xf, yf = sample_box(n_foil, -0.5, 1.5, -0.5, 0.5)
+    # Wake bounding box
+    xw, yw = sample_box(n_wake, 1.0, x_max, -1.0, 1.0)
+    # Ambient bounding box
+    xa, ya = sample_box(n_ambient, x_min, x_max, y_min, y_max)
+
+    x_all = np.concatenate([xf, xw, xa])
+    y_all = np.concatenate([yf, yw, ya])
+
+    to_tensor = lambda arr: torch.tensor(arr, dtype=torch.float32).view(-1, 1).to(device)
+    return to_tensor(x_all), to_tensor(y_all)
 
 def generate_collocation_points_rejection(n_points, airfoil_poly,
                                           x_min=X_MIN, x_max=X_MAX, y_min=Y_MIN, y_max=Y_MAX,
                                           near_body_scale=NEAR_BODY_SCALE, wake_y_scale=WAKE_Y_SCALE,
                                           wake_x_centre=WAKE_X_CENTRE, wake_x_scale=WAKE_X_SCALE,
-                                          le_x_centre=LE_X_CENTRE, le_x_scale=LE_X_SCALE, le_y_scale=LE_Y_SCALE,
                                           oversample=3.0, max_rounds=25):
     """Continuous-kernel rejection sampling.
     accept_prob = max(near_body_kernel, wake_kernel, floor_prob)."""
@@ -97,9 +119,8 @@ def generate_collocation_points_rejection(n_points, airfoil_poly,
         near_body_prob = np.exp(-dist / near_body_scale)
         wake_prob = (np.exp(-np.abs(y) / wake_y_scale) *
                      np.exp(-((x - wake_x_centre) / wake_x_scale) ** 2))
-        le_prob = np.exp(-np.abs(y) / le_y_scale) * np.exp(-((x - le_x_centre) / le_x_scale) ** 2)
 
-        combined_features = np.maximum(near_body_prob, np.maximum(wake_prob, le_prob))
+        combined_features = np.maximum(near_body_prob, wake_prob)
         accept_prob = np.maximum(combined_features, FLOOR_PROB)
 
         u = np.random.uniform(0, 1, n_draw)
@@ -122,10 +143,13 @@ def generate_collocation_points_rejection(n_points, airfoil_poly,
     to_tensor = lambda arr: torch.tensor(arr, dtype=torch.float32).view(-1, 1).to(device)
     return to_tensor(x_all), to_tensor(y_all)
 
-def generate_collocation_points(n_points, airfoil_poly, **kwargs):
-    if USE_REJECTION_SAMPLING:
+def generate_collocation_points(n_points, airfoil_poly, method, **kwargs):
+    if method == 2:
+        return generate_collocation_points_boxes(n_points, airfoil_poly, **kwargs)
+    elif method == 4:
         return generate_collocation_points_rejection(n_points, airfoil_poly, **kwargs)
-    return generate_collocation_points_uniform(n_points, airfoil_poly, **kwargs)
+    else:
+        return generate_collocation_points_uniform(n_points, airfoil_poly, **kwargs)
 
 def generate_outer_boundaries(n_points=1000, x_min=X_MIN, x_max=X_MAX, y_min=Y_MIN, y_max=Y_MAX):
     to_tensor = lambda arr: torch.tensor(arr, dtype=torch.float32).view(-1, 1).to(device)
@@ -176,6 +200,22 @@ class ViscousPINN(nn.Module):
 
         return u, v, p
 
+
+def compute_ntk_diagonal(model, x, y):
+    """Helper function to extract the empirical NTK diagonal for plotting."""
+    model.eval()
+    u, _, _ = model(x, y)
+    ntk_diag = []
+
+    for i in range(x.shape[0]):
+        model.zero_grad()
+        u[i].backward(retain_graph=True)
+        grad_norm_sq = sum(param.grad.flatten().pow(2).sum() for param in model.parameters() if param.grad is not None)
+        ntk_diag.append(grad_norm_sq.item())
+
+    model.train()
+    return np.array(ntk_diag)
+
 def compute_pde_residuals(model, x, y):
     x = x.clone().requires_grad_(True)
     y = y.clone().requires_grad_(True)
@@ -203,14 +243,14 @@ def compute_pde_residuals(model, x, y):
 
 
 def compute_loss(model, x_coloc, y_coloc, x_in, y_in, x_ceil, y_ceil, x_floor, y_floor, x_out, y_out, x_bnd, y_bnd,
-                 return_terms=False):
+                 method, return_terms=False):
     res_cont, res_mom_x, res_mom_y = compute_pde_residuals(model, x_coloc, y_coloc)
 
     loss_cont_raw = F.huber_loss(res_cont, torch.zeros_like(res_cont), delta=1.0, reduction='none')
     loss_mom_x_raw = F.huber_loss(res_mom_x, torch.zeros_like(res_mom_x), delta=1.0, reduction='none')
     loss_mom_y_raw = F.huber_loss(res_mom_y, torch.zeros_like(res_mom_y), delta=1.0, reduction='none')
 
-    if USE_REJECTION_SAMPLING:
+    if method == 4:
         with torch.no_grad():
             r_mag = torch.sqrt(res_cont.detach() ** 2 + res_mom_x.detach() ** 2 + res_mom_y.detach() ** 2 + 1e-8)
             coloc_weights = torch.clamp(r_mag / (torch.mean(r_mag) + 1e-8), min=0.1, max=10.0)
@@ -283,18 +323,26 @@ def sample_points(model, x_coloc, y_coloc, airfoil_poly, epoch, total_epochs=200
     model.train()
     return x_new, y_new
 
-def train(m=0.0, p=0.0, t=0.12, Re=200.0):
+def train(method, m=0.0, p=0.0, t=0.12, Re=200.0):
     c = 1.0
-    sampling_tag = "rej" if USE_REJECTION_SAMPLING else "unif"
+
+    method_tags = {
+        1: "pure_uniform",
+        2: "uniform_boxes",
+        3: "uniform_rad",
+        4: "rejection_weights"
+    }
+    tag_suffix = method_tags.get(method, "unknown")
+
     tag = f"{int(m * 100)}{int(p * 10)}{int(t * 100):02d}"
-    run_tag = f"{tag}_Re{int(Re)}_{sampling_tag}"
-    print(f"\nTraining Viscous NACA {tag}, Re={Re:.0f} | sampling={sampling_tag} "
+    run_tag = f"{tag}_Re{int(Re)}_{tag_suffix}"
+    print(f"\nTraining Viscous NACA {tag}, Re={Re:.0f} | Method {method}: {tag_suffix} "
           f"| domain=x[{X_MIN},{X_MAX}] y[{Y_MIN},{Y_MAX}]")
 
     # Generate static points
     x_bnd, y_bnd, airfoil_poly = generate_naca_polygon(1000, m, p, t, c)
     x_in, y_in, x_ceil, y_ceil, x_floor, y_floor, x_out, y_out = generate_outer_boundaries(4000)
-    x_coloc, y_coloc = generate_collocation_points(55000, airfoil_poly)
+    x_coloc, y_coloc = generate_collocation_points(55000, airfoil_poly, method)
 
     model = ViscousPINN(Re=Re, hidden_dim=128, num_layers=6).to(device)
     optimiser = torch.optim.Adam(model.parameters(), lr=1e-3)
@@ -305,15 +353,15 @@ def train(m=0.0, p=0.0, t=0.12, Re=200.0):
     epochs = 20000
 
     rad_start_epoch = 2000
-    rad_interval = 200
-    n_add_per_rad = 100
+    rad_interval = 2000
+    n_add_per_rad = 500
     rad_stop_epoch = 16000
 
     print("Phase 1: Adam...")
     for epoch in range(epochs + 1):
         optimiser.zero_grad()
         loss, terms = compute_loss(model, x_coloc, y_coloc, x_in, y_in, x_ceil, y_ceil, x_floor, y_floor, x_out,
-                                    y_out, x_bnd, y_bnd, return_terms=True)
+                                    y_out, x_bnd, y_bnd, method, return_terms=True)
         loss.backward()
         optimiser.step()
         scheduler.step(loss.item())
@@ -324,7 +372,7 @@ def train(m=0.0, p=0.0, t=0.12, Re=200.0):
                   f"Cont: {terms['Cont']:.5f} | MomX: {terms['MomX']:.5f} | MomY: {terms['MomY']:.5f} | "
                   f"Wall: {terms['Wall']:.5f} | Inlet: {terms['Inlet']:.5f} | Outlet: {terms['Outlet']:.5f}")
 
-        if USE_RAD and rad_start_epoch <= epoch <= rad_stop_epoch and epoch % rad_interval == 0:
+        if method == 3 and rad_start_epoch <= epoch <= rad_stop_epoch and epoch % rad_interval == 0:
             x_coloc, y_coloc = sample_points(
                 model, x_coloc, y_coloc, airfoil_poly,
                 epoch=epoch, total_epochs=epochs,
@@ -340,7 +388,7 @@ def train(m=0.0, p=0.0, t=0.12, Re=200.0):
     def closure():
         lbfgs_optim.zero_grad()
         loss = compute_loss(model, x_coloc, y_coloc, x_in, y_in, x_ceil, y_ceil, x_floor, y_floor, x_out, y_out, x_bnd,
-                            y_bnd)
+                            y_bnd, method)
         loss.backward()
         closure.n_calls += 1
         return loss
@@ -350,7 +398,7 @@ def train(m=0.0, p=0.0, t=0.12, Re=200.0):
     print(f"LBFGS closure evaluations: {closure.n_calls}")
 
     final_loss, final_terms = compute_loss(model, x_coloc, y_coloc, x_in, y_in, x_ceil, y_ceil, x_floor, y_floor,
-                                            x_out, y_out, x_bnd, y_bnd, return_terms=True)
+                                           x_out, y_out, x_bnd, y_bnd, method, return_terms=True)
     print(f"Training Complete! Final Loss: {final_loss.item():.6f} | Cont: {final_terms['Cont']:.5f} | "
           f"MomX: {final_terms['MomX']:.5f} | MomY: {final_terms['MomY']:.5f} | Wall: {final_terms['Wall']:.5f} | "
           f"Inlet: {final_terms['Inlet']:.5f} | Outlet: {final_terms['Outlet']:.5f}")
@@ -362,13 +410,18 @@ def train(m=0.0, p=0.0, t=0.12, Re=200.0):
              x=x_coloc.detach().cpu().numpy().flatten(),
              y=y_coloc.detach().cpu().numpy().flatten())
 
-if __name__ == "__main__":
-    USE_REJECTION_SAMPLING = True
-    USE_RAD = False
-    train(m=0.0, p=0.0, t=0.12, Re=200.0)
-    # train(m=0.02, p=0.4, t=0.12, Re=200.0)
 
-    USE_REJECTION_SAMPLING = False
-    USE_RAD = True
-    train(m=0.0, p=0.0, t=0.12, Re=200.0)
-    # train(m=0.02, p=0.4, t=0.12, Re=200.0)
+if __name__ == "__main__":
+    re_val = 200.0
+
+    # 1. Method 1: Pure Uniform
+    train(method=1, m=0.0, p=0.0, t=0.12, Re=re_val)
+
+    # 2. Method 2: Uniform Bounding Boxes
+    train(method=2, m=0.0, p=0.0, t=0.12, Re=re_val)
+
+    # 3. Method 3: Uniform + RAD
+    train(method=3, m=0.0, p=0.0, t=0.12, Re=re_val)
+
+    # 4. Method 4: Rejection Sampling + Dynamic Weights
+    train(method=4, m=0.0, p=0.0, t=0.12, Re=re_val)
