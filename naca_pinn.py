@@ -250,7 +250,7 @@ def compute_loss(model, x_coloc, y_coloc, x_in, y_in, x_ceil, y_ceil, x_floor, y
     loss_mom_x_raw = F.huber_loss(res_mom_x, torch.zeros_like(res_mom_x), delta=1.0, reduction='none')
     loss_mom_y_raw = F.huber_loss(res_mom_y, torch.zeros_like(res_mom_y), delta=1.0, reduction='none')
 
-    if method == 4:
+    if method == 5:
         with torch.no_grad():
             r_mag = torch.sqrt(res_cont.detach() ** 2 + res_mom_x.detach() ** 2 + res_mom_y.detach() ** 2 + 1e-8)
             coloc_weights = torch.clamp(r_mag / (torch.mean(r_mag) + 1e-8), min=0.1, max=10.0)
@@ -330,7 +330,8 @@ def train(method, m=0.0, p=0.0, t=0.12, Re=200.0):
         1: "pure_uniform",
         2: "uniform_boxes",
         3: "uniform_rad",
-        4: "rejection_weights"
+        4: "rejection_base",
+        5: "rejection_weights"
     }
     tag_suffix = method_tags.get(method, "unknown")
 
@@ -423,5 +424,8 @@ if __name__ == "__main__":
     # 3. Method 3: Uniform + RAD
     train(method=3, m=0.0, p=0.0, t=0.12, Re=re_val)
 
-    # 4. Method 4: Rejection Sampling + Dynamic Weights
+    # 4. Method 5: Rejection Sampling
     train(method=4, m=0.0, p=0.0, t=0.12, Re=re_val)
+
+    # 4. Method 4: Rejection Sampling + Dynamic Weights
+    train(method=5, m=0.0, p=0.0, t=0.12, Re=re_val)

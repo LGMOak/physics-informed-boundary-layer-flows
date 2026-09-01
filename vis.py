@@ -310,6 +310,80 @@ def compare_foam_and_pinn(vtk_path, model_path, Re=200.0, m=0.0, p=0.0, t=0.12, 
     return result
 
 
+def plot_surface_cp(surface_vtk_path, model_paths, Re=200.0, save=True):
+    print(f"\nExtracting Surface Cp from OpenFOAM vs PINN Methods...")
+
+    # 1. Load OpenFOAM surface data
+    mesh = pv.read(surface_vtk_path)
+    points = mesh.points
+    x_foam, y_foam = points[:, 0], points[:, 1]
+
+    # Handle point data vs cell data depending on VTK format
+    p_foam = mesh.point_data.get('p')
+    if p_foam is None:
+        p_foam = mesh.cell_data.get('p')
+        points = mesh.cell_centers().points
+        x_foam, y_foam = points[:, 0], points[:, 1]
+
+    Cp_foam = 2.0 * p_foam
+
+    # Split and sort for clean line plotting
+    top_mask = y_foam >= 0
+    bot_mask = y_foam < 0
+    sort_top = np.argsort(x_foam[top_mask])
+    sort_bot = np.argsort(x_foam[bot_mask])
+
+    x_top, Cp_foam_top = x_foam[top_mask][sort_top], Cp_foam[top_mask][sort_top]
+    x_bot, Cp_foam_bot = x_foam[bot_mask][sort_bot], Cp_foam[bot_mask][sort_bot]
+
+    fig, ax = plt.subplots(figsize=(10, 6))
+    ax.plot(x_top, Cp_foam_top, 'k-', linewidth=2.5, label="OpenFOAM (Upper)")
+    ax.plot(x_bot, Cp_foam_bot, 'k--', linewidth=2.5, label="OpenFOAM (Lower)")
+
+    colors = ['tab:blue', 'tab:orange', 'tab:green', 'tab:red', 'tab:purple']
+
+    # 2. Evaluate PINNs at the exact OpenFOAM surface coordinates
+    x_t = torch.tensor(x_foam, dtype=torch.float32).view(-1, 1).to(device)
+    y_t = torch.tensor(y_foam, dtype=torch.float32).view(-1, 1).to(device)
+
+    for method_id, model_path in model_paths.items():
+        if not os.path.exists(model_path):
+            continue
+
+        model = ViscousPINN(Re=Re).to(device)
+        model.load_state_dict(torch.load(model_path, map_location=device))
+        model.eval()
+
+        with torch.no_grad():
+            _, _, p_pinn = model(x_t, y_t)
+
+        Cp_pinn = 2.0 * p_pinn.cpu().numpy().flatten()
+
+        # Calculate and print the RMSE against OpenFOAM
+        cp_rmse = np.sqrt(np.mean((Cp_foam - Cp_pinn) ** 2))
+        print(f"Method {method_id} ({METHOD_LABELS[method_id]:<25}) | C_p RMSE: {cp_rmse:.5f}")
+
+        # Plot upper surface with label, lower surface without
+        ax.plot(x_top, Cp_pinn[top_mask][sort_top], color=colors[method_id - 1], alpha=0.8,
+                label=f"Method {method_id} ({METHOD_LABELS[method_id]})")
+        ax.plot(x_bot, Cp_pinn[bot_mask][sort_bot], color=colors[method_id - 1], alpha=0.8, linestyle='--')
+
+    ax.invert_yaxis()
+    ax.set_xlabel('$x/c$', fontsize=12)
+    ax.set_ylabel('Coefficient of Pressure ($C_p$)', fontsize=12)
+    ax.set_title(f"Surface Pressure Coefficient Distribution ($Re={int(Re)}$)", fontsize=14)
+    ax.legend(bbox_to_anchor=(1.05, 1), loc='upper left')
+    ax.grid(alpha=0.3)
+
+    plt.tight_layout()
+    if save:
+        out_path = f"{FIGURES_DIR}/cp_distribution_comparison.png"
+        plt.savefig(out_path, dpi=200, bbox_inches='tight')
+        print(f"Saved {out_path}")
+
+    return fig
+
+
 def compare_all_methods(vtk_path, m=0.0, p=0.0, t=0.12, Re=200.0, resolution=200,
                          x_range=(-2, 5.0), y_range=(-3, 3), log_path="naca_pinn.out", show=True):
     """Runs the full sampling-strategy comparison: per-method field plots,
@@ -361,11 +435,16 @@ def compare_all_methods(vtk_path, m=0.0, p=0.0, t=0.12, Re=200.0, resolution=200
 
 if __name__ == "__main__":
     VTK_FILE = "data/openFOAM_2487.vtk"
+    SURFACE_VTK = "data/airfoil_2487.vtk"
 
-    compare_all_methods(
-        vtk_path=VTK_FILE,
-        m=0.0, p=0.0, t=0.12,
-        Re=200.0,
-        resolution=250,
-        log_path="naca_pinn.out",
-    )
+    # compare_all_methods(
+    #     vtk_path=VTK_FILE,
+    #     m=0.0, p=0.0, t=0.12,
+    #     Re=200.0,
+    #     resolution=250,
+    #     log_path="naca_pinn.out",
+    # )
+
+    model_dict = {m: f"data/viscous_pinn_0012_Re200_{METHOD_TAGS[m]}.pth" for m in range(1, 5)}
+    plot_surface_cp(SURFACE_VTK, model_dict, Re=200.0)
+    plt.show()
