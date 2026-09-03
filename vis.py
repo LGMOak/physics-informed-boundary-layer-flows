@@ -16,14 +16,18 @@ from naca_pinn import ViscousPINN, generate_naca_polygon, device
 METHOD_TAGS = {
     1: "pure_uniform",
     2: "uniform_boxes",
-    3: "uniform_rad",
-    4: "rejection_weights",
+    3: "uniform_weights",
+    4: "uniform_rad",
+    5: "rejection_base",
+    6: "rejection_weights",
 }
 METHOD_LABELS = {
     1: "Uniform",
     2: "Uniform Boxes",
-    3: "Uniform + RAD",
-    4: "Rejection + Dyn. Weights",
+    3: "Uniform + Dynamic Weights",
+    4: "Uniform + RAD",
+    5: "Rejection Sampling",
+    6: "Rejection + Dynamic Weights",
 }
 FIELD_LABELS = ["u", "v", "p"]
 FIGURES_DIR = "figures"
@@ -437,14 +441,14 @@ if __name__ == "__main__":
     VTK_FILE = "data/openFOAM_2487.vtk"
     SURFACE_VTK = "data/airfoil_2487.vtk"
 
-    # compare_all_methods(
-    #     vtk_path=VTK_FILE,
-    #     m=0.0, p=0.0, t=0.12,
-    #     Re=200.0,
-    #     resolution=250,
-    #     log_path="naca_pinn.out",
-    # )
+    compare_all_methods(
+        vtk_path=VTK_FILE,
+        m=0.0, p=0.0, t=0.12,
+        Re=200.0,
+        resolution=250,
+        log_path="naca_pinn.out",
+    )
 
-    model_dict = {m: f"data/viscous_pinn_0012_Re200_{METHOD_TAGS[m]}.pth" for m in range(1, 5)}
+    model_dict = {m: f"data/viscous_pinn_0012_Re200_{METHOD_TAGS[m]}.pth" for m in range(1, 6)}
     plot_surface_cp(SURFACE_VTK, model_dict, Re=200.0)
     plt.show()

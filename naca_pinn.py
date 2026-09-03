@@ -71,9 +71,11 @@ def generate_collocation_points_uniform(n_points, airfoil_poly, x_min=X_MIN, x_m
 
 def generate_collocation_points_boxes(n_points, airfoil_poly, x_min=X_MIN, x_max=X_MAX, y_min=Y_MIN, y_max=Y_MAX):
     """Method 2: Uniform bounding boxes. Budgets points into distinct spatial regions."""
-    n_foil = int(0.35 * n_points)
-    n_wake = int(0.35 * n_points)
-    n_ambient = n_points - n_foil - n_wake
+    # n_foil = int(0.35 * n_points)
+    # n_wake = int(0.35 * n_points)
+    # n_ambient = n_points - n_foil - n_wake
+    n_box = int(0.5 * n_points)
+    n_ambient = n_points - n_box
 
     def sample_box(n, bx_min, bx_max, by_min, by_max):
         n_draw = int(n * 1.5) + 100
@@ -83,15 +85,20 @@ def generate_collocation_points_boxes(n_points, airfoil_poly, x_min=X_MIN, x_max
         mask = ~shapely.contains(airfoil_poly, pts)
         return bx[mask][:n], by[mask][:n]
 
-    # Foil bounding box
-    xf, yf = sample_box(n_foil, -0.5, 1.5, -0.5, 0.5)
-    # Wake bounding box
-    xw, yw = sample_box(n_wake, 1.0, x_max, -1.0, 1.0)
+    # # Foil bounding box
+    # xf, yf = sample_box(n_foil, -0.5, 1.5, -0.5, 0.5)
+    # # Wake bounding box
+    # xw, yw = sample_box(n_wake, 1.0, x_max, -1.0, 1.0)
+
     # Ambient bounding box
     xa, ya = sample_box(n_ambient, x_min, x_max, y_min, y_max)
+    # Combined wake/surface box
+    xb, yb = sample_box(n_box, 1.0, x_max, -1.0, 1.0)
 
-    x_all = np.concatenate([xf, xw, xa])
-    y_all = np.concatenate([yf, yw, ya])
+    # x_all = np.concatenate([xf, xw, xa])
+    # y_all = np.concatenate([yf, yw, ya])
+    x_all = np.concatenate([xb, xa])
+    y_all = np.concatenate([yb, ya])
 
     to_tensor = lambda arr: torch.tensor(arr, dtype=torch.float32).view(-1, 1).to(device)
     return to_tensor(x_all), to_tensor(y_all)
@@ -101,7 +108,7 @@ def generate_collocation_points_rejection(n_points, airfoil_poly,
                                           near_body_scale=NEAR_BODY_SCALE, wake_y_scale=WAKE_Y_SCALE,
                                           wake_x_centre=WAKE_X_CENTRE, wake_x_scale=WAKE_X_SCALE,
                                           oversample=3.0, max_rounds=25):
-    """Continuous-kernel rejection sampling.
+    """Continuous-kernel ry_all = np.concatenate([yf, yw, ya])ejection sampling.
     accept_prob = max(near_body_kernel, wake_kernel, floor_prob)."""
     accepted_x, accepted_y = [], []
     n_have = 0
@@ -146,7 +153,7 @@ def generate_collocation_points_rejection(n_points, airfoil_poly,
 def generate_collocation_points(n_points, airfoil_poly, method, **kwargs):
     if method == 2:
         return generate_collocation_points_boxes(n_points, airfoil_poly, **kwargs)
-    elif method == 4:
+    elif method == 4 or method == 5:
         return generate_collocation_points_rejection(n_points, airfoil_poly, **kwargs)
     else:
         return generate_collocation_points_uniform(n_points, airfoil_poly, **kwargs)
@@ -275,7 +282,7 @@ def compute_loss(model, x_coloc, y_coloc, x_in, y_in, x_ceil, y_ceil, x_floor, y
     # Ceiling & Floor (Dirichlet Freestream)
     u_c, v_c, _ = model(x_ceil, y_ceil)
     u_f, v_f, _ = model(x_floor, y_floor)
-    loss_slip = torch.mean((u_c - 1.0) ** 2 + v_c ** 2 + (u_f - 1.0) ** 2 + v_f ** 2)
+    loss_tb = torch.mean((u_c - 1.0) ** 2 + v_c ** 2 + (u_f - 1.0) ** 2 + v_f ** 2)
 
     # Outlet (Neumann Velocity, Dirichlet Pressure)
     x_out = x_out.clone().requires_grad_(True)
@@ -286,7 +293,7 @@ def compute_loss(model, x_coloc, y_coloc, x_in, y_in, x_ceil, y_ceil, x_floor, y
     v_o_x = torch.autograd.grad(v_o, x_out, torch.ones_like(v_o), create_graph=True)[0]
     loss_out = torch.mean(p_o ** 2 + u_o_x ** 2 + v_o_x ** 2)
 
-    loss_bc = loss_wall + loss_inlet + loss_slip + loss_out
+    loss_bc = loss_wall + loss_inlet + loss_tb + loss_out
     total_loss = loss_pde + (10.0 * loss_bc)
 
     if return_terms:
