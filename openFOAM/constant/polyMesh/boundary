@@ -20,50 +20,50 @@ FoamFile
     {
         type            empty;
         physicalType    patch;
-        nFaces          22995;
-        startFace       37743;
+        nFaces          23491;
+        startFace       38487;
     }
     front
     {
         type            empty;
         physicalType    patch;
-        nFaces          22995;
-        startFace       60738;
+        nFaces          23491;
+        startFace       61978;
     }
     bottom
     {
         type            patch;
         physicalType    patch;
         nFaces          44;
-        startFace       83733;
+        startFace       85469;
     }
     outlet
     {
         type            patch;
         physicalType    patch;
         nFaces          34;
-        startFace       83777;
+        startFace       85513;
     }
     top
     {
         type            patch;
         physicalType    patch;
         nFaces          44;
-        startFace       83811;
+        startFace       85547;
     }
     inlet
     {
         type            patch;
         physicalType    patch;
         nFaces          34;
-        startFace       83855;
+        startFace       85591;
     }
     airfoil
     {
         type            wall;
         physicalType    patch;
         nFaces          317;
-        startFace       83889;
+        startFace       85625;
     }
 )
 

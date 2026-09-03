@@ -294,9 +294,17 @@ def compute_loss(model, aoa_coloc, x_coloc, y_coloc,
                  data_targets=None, x_bnd_base=None, y_bnd_base=None):
     # Physics Residuals
     res_cont, res_mom_x, res_mom_y = compute_pde_residuals(model, aoa_coloc, x_coloc, y_coloc)
-    loss_pde = F.huber_loss(res_cont, torch.zeros_like(res_cont), delta=1.0) + \
-               F.huber_loss(res_mom_x, torch.zeros_like(res_mom_x), delta=1.0) + \
-               F.huber_loss(res_mom_y, torch.zeros_like(res_mom_y), delta=1.0)
+
+    with torch.no_grad():
+        r_mag = torch.sqrt(res_cont.detach() ** 2 + res_mom_x.detach() ** 2 + res_mom_y.detach() ** 2 + 1e-8)
+        w_raw = r_mag / (torch.mean(r_mag) + 1e-8)
+        coloc_weights = torch.clamp(w_raw, min=0.1, max=10.0)
+
+    loss_cont = F.huber_loss(res_cont, torch.zeros_like(res_cont), delta=1.0, reduction='none')
+    loss_mom_x = F.huber_loss(res_mom_x, torch.zeros_like(res_mom_x), delta=1.0, reduction='none')
+    loss_mom_y = F.huber_loss(res_mom_y, torch.zeros_like(res_mom_y), delta=1.0, reduction='none')
+
+    loss_pde = torch.mean(coloc_weights * (loss_cont + loss_mom_x + loss_mom_y))
 
     # 2. Wall (No-Slip)
     u_b, v_b, _ = model(alpha_bnd, x_bnd, y_bnd)

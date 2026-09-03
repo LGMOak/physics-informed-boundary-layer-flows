@@ -7,7 +7,7 @@ import gmsh
 import numpy as np
 
 # ---------- Airfoil geometry (same formula as naca_operator.py, m=0, p=0, t=0.12) ----------
-def naca_coords(m=0.02, p=0.4, t=0.12, n=160, c=1.0):
+def naca_coords(m=0., p=0.0, t=0.12, n=160, c=1.0):
     """
     m: max camber (e.g. NACA 2412 -> m=0.02)
     p: location of max camber, tenths of chord (e.g. 2412 -> p=0.4)
@@ -53,7 +53,7 @@ Z_THICK = 0.1          # single-cell extrusion depth for 2D OpenFOAM case
 FIRST_LAYER = 1e-4     # first cell height off the wall (chord units)
 BL_RATIO = 1.2         # growth ratio through the boundary layer
 BL_THICKNESS = 0.03    # total BL mesh thickness to resolve (chord units) - covers Re~1e4 case
-FAR_SIZE = 0.3         # element size far from the airfoil
+FAR_SIZE = 0.15         # element size far from the airfoil
 NEAR_SIZE = 0.01       # element size just outside the BL block, along/near the airfoil
 
 gmsh.initialize()

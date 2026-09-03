@@ -6,14 +6,13 @@ FoamFile
     object      controlDict;
 }
 
-application     simpleFoam;
+application     foamRun;
 
 startFrom       startTime;
 startTime       0;
 
 stopAt          endTime;
-endTime         2000;      // iterations, not physical time, for steady simpleFoam
-
+endTime         2000;
 deltaT          1;
 writeControl    timeStep;
 writeInterval   100;
@@ -26,3 +25,36 @@ timeFormat      general;
 timePrecision   6;
 runTimeModifiable true;
 
+functions
+{
+    wallShearStress1
+    {
+        type            wallShearStress;
+        libs            ("libfieldFunctionObjects.so");
+        patches         (airfoil);
+        executeControl  timeStep;
+        executeInterval 1;
+        writeControl    timeStep;
+        writeInterval   100;
+    }
+
+    forceCoeffs1
+    {
+        type            forceCoeffs;
+        libs            ("libforces.so");
+        patches         (airfoil);
+        rho             rhoInf;
+        rhoInf          1.0;
+        liftDir         (0 1 0);
+        dragDir         (1 0 0);
+        CofR            (0.25 0 0);
+        pitchAxis       (0 0 1);
+        magUInf         1.0;
+        lRef            1.0;
+        Aref            1.0;
+        executeControl  timeStep;
+        executeInterval 1;
+        writeControl    timeStep;
+        writeInterval   1;
+    }
+}
