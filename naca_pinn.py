@@ -17,14 +17,12 @@ USE_REJECTION_SAMPLING = True
 X_MIN, X_MAX = -2.0, 5.0
 Y_MIN, Y_MAX = -3.0, 3.0
 
-NEAR_BODY_SCALE = 0.3
-WAKE_Y_SCALE = 0.60
+NEAR_BODY_SCALE = 0.25
+WAKE_Y_SCALE = 1.10
 WAKE_X_CENTRE = 1.5
 WAKE_X_SCALE = 3.5
 LE_X_CENTRE = -0.1
-LE_X_SCALE = 2.0
-LE_Y_SCALE = 0.50
-FLOOR_PROB = 0.20
+FLOOR_PROB = 0.15
 
 WALL_P_Weight = 50.0
 OPENFOAM = "data/openFOAM_2035.vtk"
@@ -81,7 +79,6 @@ def generate_collocation_points_rejection(n_points, airfoil_poly,
                                           x_min=X_MIN, x_max=X_MAX, y_min=Y_MIN, y_max=Y_MAX,
                                           near_body_scale=NEAR_BODY_SCALE, wake_y_scale=WAKE_Y_SCALE,
                                           wake_x_centre=WAKE_X_CENTRE, wake_x_scale=WAKE_X_SCALE,
-                                          le_x_centre=LE_X_CENTRE, le_x_scale=LE_X_SCALE, le_y_scale=LE_Y_SCALE,
                                           oversample=3.0, max_rounds=25):
     """Continuous-kernel rejection sampling.
     accept_prob = max(near_body_kernel, wake_kernel, floor_prob)."""
@@ -101,9 +98,8 @@ def generate_collocation_points_rejection(n_points, airfoil_poly,
         near_body_prob = np.exp(-dist / near_body_scale)
         wake_prob = (np.exp(-np.abs(y) / wake_y_scale) *
                      np.exp(-((x - wake_x_centre) / wake_x_scale) ** 2))
-        le_prob = np.exp(-np.abs(y) / le_y_scale) * np.exp(-((x - le_x_centre) / le_x_scale) ** 2)
 
-        combined_features = np.maximum(near_body_prob, np.maximum(wake_prob, le_prob))
+        combined_features = np.maximum(near_body_prob, wake_prob)
         accept_prob = np.maximum(combined_features, FLOOR_PROB)
 
         u = np.random.uniform(0, 1, n_draw)
@@ -149,38 +145,41 @@ def generate_outer_boundaries(n_points=1000, x_min=X_MIN, x_max=X_MAX, y_min=Y_M
     return (to_tensor(x_in), to_tensor(y_in), to_tensor(x_ceil), to_tensor(y_ceil),
             to_tensor(x_floor), to_tensor(y_floor), to_tensor(x_out), to_tensor(y_out))
 
-def load_wall_pressure_values(vtk_path, x_bnd, y_bnd):
+
+def load_wall_pressure_values(vtk_path, n_sensors=None):
+    """
+    Directly loads exact point coordinates and pressure values from OpenFOAM CFD data,
+    bypassing all interpolation to serve as ground-truth targets for PINN training.
+    """
     mesh = pv.read(vtk_path)
     if 'p' not in mesh.point_data and 'p' in mesh.cell_data:
         mesh = mesh.cell_data_to_point_data()
 
-    src_pts = mesh.points[:, :2] # 2D only
-    p_vals = np.asarray(mesh.point_data['p']).reshape(-1)
+    # Extract exact 2D coordinates and pressure array
+    src_pts = mesh.points[:, :2]
+    p_vals = np.asarray(mesh.point_data['p']).reshape(-1, 1)
 
-    x_np = x_bnd.detach().cpu().numpy().flatten()
-    y_np = y_bnd.detach().cpu().numpy().flatten()
-    query_pts = np.stack([x_np, y_np], axis=1)
+    if n_sensors is not None:
+        # Sort by angle to ensure sensors are distributed around the whole airfoil
+        theta = np.arctan2(src_pts[:, 1], 0.5 - src_pts[:, 0])
+        order = np.argsort(theta)
+        src_pts = src_pts[order]
+        p_vals = p_vals[order]
 
-    src_upper_mask = src_pts[:, 1] >= 0
-    src_lower_mask = ~src_upper_mask
-    query_upper_mask = y_np >= 0
-    query_lower_mask = ~query_upper_mask
+        # Pick uniformly spaced indices
+        idx = np.linspace(0, len(p_vals) - 1, n_sensors, dtype=int)
+        src_pts = src_pts[idx]
+        p_vals = p_vals[idx]
+        print(f"Downsampled to {n_sensors} physical sensor locations.")
 
-    p_target = np.zeros(len(x_np))
-    dist_all = np.zeros(len(x_np))
+    # Convert directly to device tensors
+    x_cfd = torch.tensor(src_pts[:, 0:1], dtype=torch.float32, requires_grad=True).to(device)
+    y_cfd = torch.tensor(src_pts[:, 1:2], dtype=torch.float32, requires_grad=True).to(device)
+    p_cfd = torch.tensor(p_vals, dtype=torch.float32).to(device)
 
-    for q_mask, s_mask, label in [(query_upper_mask, src_upper_mask, "upper"),
-                                  (query_lower_mask, src_lower_mask, "lower")]:
-        tree = cKDTree(src_pts[s_mask])
-        dist, idx = tree.query(query_pts[q_mask], k=1)
-        p_target[q_mask] = p_vals[s_mask][idx]
-        dist_all[q_mask] = dist
-        print(f"  {label}: {q_mask.sum()} pts | max NN-match distance: {dist.max():.4f}")
+    print(f"Loaded {len(p_vals)} exact ground-truth OpenFOAM points for pressure boundary condition.")
 
-    print(f"Wall pressure targets loaded: {len(p_target)} pts | "
-          f"max NN-match distance (either surface): {dist_all.max():.4f}")
-
-    return torch.tensor(p_target.reshape(-1, 1), dtype=torch.float32).to(device)
+    return x_cfd, y_cfd, p_cfd
 
 
 class ViscousPINN(nn.Module):
@@ -241,7 +240,7 @@ def compute_pde_residuals(model, x, y):
 
 
 def compute_loss(model, x_coloc, y_coloc, x_in, y_in, x_ceil, y_ceil, x_floor, y_floor, x_out, y_out, x_bnd, y_bnd,
-                 p_wall_target=None, return_terms=False, use_dynamic_weights=None):
+                 p_wall_target=None, return_terms=False, use_dynamic_weights=None, fixed_weights=None):
     res_cont, res_mom_x, res_mom_y = compute_pde_residuals(model, x_coloc, y_coloc)
     loss_cont = F.huber_loss(res_cont, torch.zeros_like(res_cont), delta=1.0, reduction='none')
     loss_mom_x = F.huber_loss(res_mom_x, torch.zeros_like(res_mom_x), delta=1.0, reduction='none')
@@ -249,7 +248,16 @@ def compute_loss(model, x_coloc, y_coloc, x_in, y_in, x_ceil, y_ceil, x_floor, y
 
     w_min, w_max, w_mean = 1.0, 1.0, 1.0
 
-    if use_dynamic_weights:
+    if fixed_weights is not None:
+        coloc_weights = fixed_weights
+        w_min = coloc_weights.min().item()
+        w_max = coloc_weights.max().item()
+        w_mean = coloc_weights.mean().item()
+
+        loss_cont = torch.mean(coloc_weights * loss_cont)
+        loss_mom_x = torch.mean(coloc_weights * loss_mom_x)
+        loss_mom_y = torch.mean(coloc_weights * loss_mom_y)
+    elif use_dynamic_weights:
         with torch.no_grad():
             r_mag = torch.sqrt(res_cont.detach() ** 2 + res_mom_x.detach() ** 2 + res_mom_y.detach() ** 2 + 1e-8)
             w_raw = r_mag / (torch.mean(r_mag) + 1e-8)
@@ -274,12 +282,22 @@ def compute_loss(model, x_coloc, y_coloc, x_in, y_in, x_ceil, y_ceil, x_floor, y
     loss_wall = torch.mean(u_b ** 2 + v_b ** 2)
 
     if p_wall_target is not None:
-        TE_MASK_RADIUS = 0.01
-        dist_from_te = torch.abs(x_bnd - 1.0)
-        wall_p_mask = (dist_from_te > TE_MASK_RADIUS).float()
-        loss_wall_p = torch.sum(wall_p_mask * (p_b - p_wall_target) ** 2) / (wall_p_mask.sum() + 1e-9)
+        x_cfd, y_cfd, p_cfd_target = p_wall_target
+        _, _, p_pred = model(x_cfd, y_cfd)
+
+        # Create a boolean mask to isolate valid points
+        valid_idx = (x_cfd < 0.99).squeeze()
+
+        # Filter the input and target tensors directly
+        x_clean = x_cfd[valid_idx]
+        y_clean = y_cfd[valid_idx]
+        p_target_clean = p_cfd_target[valid_idx]
+
+        # Forward pass and standard mean loss
+        _, _, p_pred = model(x_clean, y_clean)
+        loss_wall_p = torch.mean((p_pred - p_target_clean) ** 2)
     else:
-        loss_wall_p = torch.tensor(0.0, device=x_bnd.device)
+        loss_wall_p = torch.tensor(0.0, device=device)
 
     # Inlet
     u_in, v_in, _ = model(x_in, y_in)
@@ -338,9 +356,9 @@ def sample_points(model, x_coloc, y_coloc, airfoil_poly, n_add=500, n_candidate_
 
 
 
-def train(m=0.0, p=0.0, t=0.12, Re=200.0):
+def train(m=0.0, p=0.0, t=0.12, Re=200.0, sensors=None):
     c = 1.0
-    sampling_tag = "rej" if USE_REJECTION_SAMPLING else "unif"
+    sampling_tag = "full" if sensors is None else "limited"
     tag = f"{int(m * 100)}{int(p * 10)}{int(t * 100):02d}"
     run_tag = f"{tag}_Re{int(Re)}_{sampling_tag}"
     print(f"\nTraining Viscous NACA {tag}, Re={Re:.0f} | sampling={sampling_tag} "
@@ -351,7 +369,7 @@ def train(m=0.0, p=0.0, t=0.12, Re=200.0):
     x_in, y_in, x_ceil, y_ceil, x_floor, y_floor, x_out, y_out = generate_outer_boundaries(4000)
     x_coloc, y_coloc = generate_collocation_points(55000, airfoil_poly)
 
-    p_wall_target = load_wall_pressure_values(OPENFOAM_SURFACE, x_bnd, y_bnd)
+    p_wall_target = load_wall_pressure_values(OPENFOAM_SURFACE, n_sensors=sensors)
 
     model = ViscousPINN(Re=Re, hidden_dim=128, num_layers=6).to(device)
     optimiser = torch.optim.Adam(model.parameters(), lr=1e-3)
@@ -394,12 +412,22 @@ def train(m=0.0, p=0.0, t=0.12, Re=200.0):
             print(f"RAD Added {n_add_per_rad} high-error points. New dataset size: {x_coloc.shape[0]}")
 
     print("\nPhase 2: L-BFGS...")
+    model.eval()
+    res_cont, res_mom_x, res_mom_y = compute_pde_residuals(model, x_coloc, y_coloc)
+    with torch.no_grad():
+        r_mag = torch.sqrt(res_cont.detach() ** 2 + res_mom_x.detach() ** 2 + res_mom_y.detach() ** 2 + 1e-8)
+        frozen_weights = torch.clamp(r_mag / (torch.mean(r_mag) + 1e-8), min=0.1, max=10.0)
+    model.train()
+
+    print(f"L-BFGS frozen weight snapshot: min={frozen_weights.min().item():.2f} "
+          f"max={frozen_weights.max().item():.2f} mean={frozen_weights.mean().item():.2f}")
+
     lbfgs_optim = torch.optim.LBFGS(model.parameters(), lr=0.5, max_iter=100, line_search_fn="strong_wolfe")
 
     def closure():
         lbfgs_optim.zero_grad()
         loss = compute_loss(model, x_coloc, y_coloc, x_in, y_in, x_ceil, y_ceil, x_floor, y_floor, x_out, y_out, x_bnd,
-                            y_bnd, p_wall_target=p_wall_target)
+                            y_bnd, p_wall_target=p_wall_target, fixed_weights=frozen_weights)
         loss.backward()
         closure.n_calls += 1
         return loss
@@ -409,7 +437,7 @@ def train(m=0.0, p=0.0, t=0.12, Re=200.0):
     print(f"LBFGS closure evaluations: {closure.n_calls}")
 
     final_loss, final_terms = compute_loss(model, x_coloc, y_coloc, x_in, y_in, x_ceil, y_ceil, x_floor, y_floor,
-                                            x_out, y_out, x_bnd, y_bnd, p_wall_target=p_wall_target, return_terms=True)
+                                           x_out, y_out, x_bnd, y_bnd, p_wall_target=p_wall_target, return_terms=True)
     print(f"Training Complete! Final Loss: {final_loss.item():.6f} | Cont: {final_terms['Cont']:.5f} | "
           f"MomX: {final_terms['MomX']:.5f} | MomY: {final_terms['MomY']:.5f} | Wall: {final_terms['Wall']:.5f} | "
           f"WallP: {final_terms['WallP']:.5f} | Inlet: {final_terms['Inlet']:.5f} | Outlet: {final_terms['Outlet']:.5f}")
@@ -423,7 +451,10 @@ def train(m=0.0, p=0.0, t=0.12, Re=200.0):
 
     np.save(f'data/weight_history_{run_tag}.npy', np.array(weight_history))
 
+
 if __name__ == "__main__":
     train(m=0.0, p=0.0, t=0.12, Re=200.0)
 
     train(m=0.02, p=0.4, t=0.12, Re=200.0)
+
+    train(m=0.0, p=0.0, t=0.12, Re=200.0, sensors=12)
