@@ -355,15 +355,21 @@ def train(method, m=0.0, p=0.0, t=0.12, Re=200.0):
     model = ViscousPINN(Re=Re, hidden_dim=128, num_layers=6).to(device)
     optimiser = torch.optim.Adam(model.parameters(), lr=1e-3)
 
-    scheduler = torch.optim.lr_scheduler.ReduceLROnPlateau(
-        optimiser, mode='min', factor=0.5, patience=1500, threshold=1e-4, min_lr=1e-6
-    )
     epochs = 20000
 
-    rad_start_epoch = 2000
+    rad_start_epoch = 6000
     rad_interval = 2000
     n_add_per_rad = 500
     rad_stop_epoch = 16000
+
+    if method == 3:
+        scheduler = torch.optim.lr_scheduler.CosineAnnealingWarmRestarts(
+            optimiser, T_0=rad_interval, T_mult=1, eta_min=1e-6
+        )
+    else:
+        scheduler = torch.optim.lr_scheduler.ReduceLROnPlateau(
+            optimiser, mode='min', factor=0.5, patience=1500, threshold=1e-4, min_lr=1e-6
+        )
 
     print("Phase 1: Adam...")
     for epoch in range(epochs + 1):
@@ -434,5 +440,5 @@ if __name__ == "__main__":
     # 4. Method 5: Rejection Sampling
     train(method=4, m=0.0, p=0.0, t=0.12, Re=re_val)
 
-    # 4. Method 4: Rejection Sampling + Dynamic Weights
+    # 4. Method 6: Rejection Sampling + Dynamic Weights
     train(method=5, m=0.0, p=0.0, t=0.12, Re=re_val)
