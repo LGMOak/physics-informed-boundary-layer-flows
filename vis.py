@@ -344,7 +344,7 @@ def plot_surface_cp(surface_vtk_path, model_paths, Re=200.0, save=True):
     ax.plot(x_top, Cp_foam_top, 'k-', linewidth=2.5, label="OpenFOAM (Upper)")
     ax.plot(x_bot, Cp_foam_bot, 'k--', linewidth=2.5, label="OpenFOAM (Lower)")
 
-    colors = ['tab:blue', 'tab:orange', 'tab:green', 'tab:red', 'tab:purple']
+    colors = ['tab:blue', 'tab:orange', 'tab:green', 'tab:red', 'tab:purple', 'mediumblue']
 
     # 2. Evaluate PINNs at the exact OpenFOAM surface coordinates
     x_t = torch.tensor(x_foam, dtype=torch.float32).view(-1, 1).to(device)
@@ -441,14 +441,14 @@ if __name__ == "__main__":
     VTK_FILE = "data/openFOAM_2487.vtk"
     SURFACE_VTK = "data/airfoil_2487.vtk"
 
-    compare_all_methods(
-        vtk_path=VTK_FILE,
-        m=0.0, p=0.0, t=0.12,
-        Re=200.0,
-        resolution=250,
-        log_path="naca_pinn.out",
-    )
+    # compare_all_methods(
+    #     vtk_path=VTK_FILE,
+    #     m=0.0, p=0.0, t=0.12,
+    #     Re=200.0,
+    #     resolution=250,
+    #     log_path="naca_pinn.out",
+    # )
 
-    model_dict = {m: f"data/viscous_pinn_0012_Re200_{METHOD_TAGS[m]}.pth" for m in range(1, 6)}
+    model_dict = {m: f"data/viscous_pinn_0012_Re200_{METHOD_TAGS[m]}.pth" for m in range(1, 7)}
     plot_surface_cp(SURFACE_VTK, model_dict, Re=200.0)
     plt.show()

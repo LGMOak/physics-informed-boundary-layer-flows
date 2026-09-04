@@ -93,7 +93,7 @@ def generate_collocation_points_boxes(n_points, airfoil_poly, x_min=X_MIN, x_max
     # Ambient bounding box
     xa, ya = sample_box(n_ambient, x_min, x_max, y_min, y_max)
     # Combined wake/surface box
-    xb, yb = sample_box(n_box, 1.0, x_max, -1.0, 1.0)
+    xb, yb = sample_box(n_box, -1.0, x_max, -1.0, 1.0)
 
     # x_all = np.concatenate([xf, xw, xa])
     # y_all = np.concatenate([yf, yw, ya])
