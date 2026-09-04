@@ -476,7 +476,7 @@ if __name__ == "__main__":
     # 1. Metrics vs ground truth at EVERY alpha you have Re=200 OpenFOAM for
     #    (trained -6/0/6, interpolation -4/-2/2/4, extrapolation -10/-8/8/10).
     #    Point OPENFOAM_DIR at wherever your Re_200 alpha-sweep VTKs live.
-    OPENFOAM_DIR = "openFOAM/POD"  # <-- update if different
+    OPENFOAM_DIR = "openFOAM/results"  # <-- update if different
     full_vtk_dict = build_vtk_dict(OPENFOAM_DIR, re_value=200)
     evaluate_metrics_across_alphas(MODEL_PATH, alpha_min_deg=ALPHA_MIN, alpha_max_deg=ALPHA_MAX,
                                    vtk_dict=full_vtk_dict)

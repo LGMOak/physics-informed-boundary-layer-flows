@@ -19,9 +19,9 @@ m, p, t = 0.0, 0.0, 0.12
 WALL_P_WEIGHT = 50.0
 
 VTK_FILES = {
-    -6.0: "openFOAM/POD/openFOAM_Re_200_alpha_-6.vtk",
-     0.0: "openFOAM/POD/openFOAM_Re_200_alpha_0.vtk",
-     6.0: "openFOAM/POD/openFOAM_Re_200_alpha_6.vtk"
+    -6.0: "openFOAM/results/openFOAM_Re_200_alpha_-6.vtk",
+     0.0: "openFOAM/results/openFOAM_Re_200_alpha_0.vtk",
+     6.0: "openFOAM/results/openFOAM_Re_200_alpha_6.vtk"
 }
 
 def naca_camber_thickness(x, m, p, t):
@@ -60,8 +60,8 @@ def generate_naca_polygon(num_points=600, m=0.0, p=0.0, t=0.12, c=1.0):
     return to_tensor(xb), to_tensor(yb), airfoil_poly
 
 def generate_collocation_points(n_points, airfoil_poly, alpha_rad=0.0,
-                                x_min=-2.0, x_max=5.0, y_min=-3.0, y_max=3.0, near_body_scale=0.25, wake_y_scale=1.1,
-                                wake_x_center=1.5, wake_x_scale=2.0, oversample=3.0, max_rounds=25):
+                                x_min=-5.0, x_max=8.0, y_min=-5.0, y_max=5.0, near_body_scale=0.35, wake_y_scale=1.25,
+                                wake_x_center=1.0, wake_x_scale=6.0, oversample=3.0, max_rounds=25):
     """
     Monte-Carlo rejection collocation point sampling. Density decays smoothly with distance.
 
@@ -70,7 +70,9 @@ def generate_collocation_points(n_points, airfoil_poly, alpha_rad=0.0,
         - wake kernel: exp(-|y| / wake_y_scale) * exp(-((x - wake_x_center)/wake_x_scale)^2)
     plus constant floor for background
     """
-    floor_prob = 0.20
+    floor_prob = 0.15
+    wake_x_scale_up = 4.0
+    wake_x_scale_down = 6.0
     cos_a, sin_a = np.cos(alpha_rad), np.sin(alpha_rad)
 
     accepted_x, accepted_y = [], []
@@ -90,8 +92,9 @@ def generate_collocation_points(n_points, airfoil_poly, alpha_rad=0.0,
         dx = x - wake_x_center
         d_wake = cos_a * dx + sin_a * y
         y_perp = -sin_a * dx + cos_a * y
+        scale = np.where(d_wake >= 0, wake_x_scale_down, wake_x_scale_up)
         wake_prob = (np.exp(-np.abs(y_perp) / wake_y_scale) *
-                     np.exp(-(d_wake / wake_x_scale) ** 2))
+                     np.exp(-(d_wake / scale) ** 2))
 
         accept_prob = np.maximum(np.maximum(near_body_prob, wake_prob), floor_prob)
 
@@ -134,20 +137,22 @@ def generate_collocation_points_per_alpha(n_points_per_alpha, airfoil_poly, alph
 
     return torch.cat(a_blocks, dim=0), torch.cat(x_blocks, dim=0), torch.cat(y_blocks, dim=0)
 
-def generate_outer_boundaries(n_points=1000, x_min=-2.0, x_max=5.0, y_min=-3.0, y_max=3.0):
+def generate_outer_boundaries(n_points=1000, x_min=-5.0, x_max=8.0, y_min=-5.0, y_max=5.0):
     to_tensor = lambda arr: torch.tensor(arr, dtype=torch.float32).view(-1, 1).to(device)
-    n = n_points // 4
+    x_len, y_len = x_max - x_min, y_max - y_min
+    perimeter = 2 * (x_len + y_len)
+    n_vert = int(n_points * y_len / perimeter)   # inlet + outlet each get this
+    n_horiz = int(n_points * x_len / perimeter)  # ceil + floor each get this
 
-    x_in = np.full(n, x_min)
-    y_in = np.random.uniform(y_min, y_max, n)
+    x_in = np.full(n_vert, x_min)
+    y_in = np.random.uniform(y_min, y_max, n_vert)
+    x_out = np.full(n_vert, x_max)
+    y_out = np.random.uniform(y_min, y_max, n_vert)
 
-    x_ceil = np.random.uniform(x_min, x_max, n)
-    y_ceil = np.full(n, y_max)
-    x_floor = np.random.uniform(x_min, x_max, n)
-    y_floor = np.full(n, y_min)
-
-    x_out = np.full(n, x_max)
-    y_out = np.random.uniform(y_min, y_max, n)
+    x_ceil = np.random.uniform(x_min, x_max, n_horiz)
+    y_ceil = np.full(n_horiz, y_max)
+    x_floor = np.random.uniform(x_min, x_max, n_horiz)
+    y_floor = np.full(n_horiz, y_min)
 
     return (to_tensor(x_in), to_tensor(y_in), to_tensor(x_ceil), to_tensor(y_ceil),
             to_tensor(x_floor), to_tensor(y_floor), to_tensor(x_out), to_tensor(y_out))
@@ -288,7 +293,7 @@ def compute_pde_residuals(model, alpha, x, y):
 
 def compute_loss(model, aoa_coloc, x_coloc, y_coloc,
                  alpha_in, x_in, y_in,
-                 alpha_slip, x_slip, y_slip,
+                 alpha_tb, x_tb, y_tb,
                  alpha_out, x_out, y_out,
                  alpha_bnd, x_bnd, y_bnd,
                  data_targets=None, x_bnd_base=None, y_bnd_base=None):
@@ -314,9 +319,9 @@ def compute_loss(model, aoa_coloc, x_coloc, y_coloc,
     u_in, v_in, _ = model(alpha_in, x_in, y_in)
     loss_inlet = torch.mean((u_in - torch.cos(alpha_in)) ** 2 + (v_in - torch.sin(alpha_in)) ** 2)
 
-    # 4. Ceiling & Floor (Slip)[cite: 16]
-    u_s, v_s, _ = model(alpha_slip, x_slip, y_slip)
-    loss_horizon = torch.mean((u_s - torch.cos(alpha_slip)) ** 2 + (v_s - torch.sin(alpha_slip)) ** 2)
+    # 4. Ceiling & Floor
+    u_s, v_s, _ = model(alpha_tb, x_tb, y_tb)
+    loss_horizon = torch.mean((u_s - torch.cos(alpha_tb)) ** 2 + (v_s - torch.sin(alpha_tb)) ** 2)
 
     # 5. Outlet
     x_out = x_out.clone().requires_grad_(True)
@@ -354,11 +359,11 @@ def train(m=0.0, p=0.0, t=0.12, Re=500.0, alpha_min_deg=-6.0, alpha_max_deg=6.0)
     alphas = torch.linspace(np.deg2rad(alpha_min_deg), np.deg2rad(alpha_max_deg), 50).view(-1, 1).to(device)
 
     # Generate static points
-    x_bnd, y_bnd, airfoil_poly = generate_naca_polygon(2000, m, p, t, c)
-    x_in, y_in, x_ceil, y_ceil, x_floor, y_floor, x_out, y_out = generate_outer_boundaries(6000)
+    x_bnd, y_bnd, airfoil_poly = generate_naca_polygon(5000, m, p, t, c)
+    x_in, y_in, x_ceil, y_ceil, x_floor, y_floor, x_out, y_out = generate_outer_boundaries(15000)
     x_slip, y_slip = torch.cat([x_ceil, x_floor]), torch.cat([y_ceil, y_floor])
 
-    a_coloc, x_coloc, y_coloc = generate_collocation_points_per_alpha(60000, airfoil_poly, alphas)
+    a_coloc, x_coloc, y_coloc = generate_collocation_points_per_alpha(80000, airfoil_poly, alphas)
 
     data_targets = load_wall_pressure_data(VTK_FILES, x_bnd, y_bnd)
 

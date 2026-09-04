@@ -6,8 +6,8 @@ from naca_operator import generate_naca_polygon, generate_collocation_points
 
 
 def plot_collocation_distribution(m=0.0, p=0.0, t=0.12,
-                                   x_min=-2.0, x_max=5.0, y_min=-3.0, y_max=3.0,
-                                   near_body_scale=0.25, wake_y_scale=0.35,
+                                   x_min=-5.0, x_max=8.0, y_min=-5.0, y_max=5.0,
+                                   near_body_scale=0.25, wake_y_scale=1.2,
                                    wake_x_center=1.5, wake_x_scale=2.0, floor_prob=0.05,
                                    n_grid=400, n_sample_points=15000):
     """
@@ -21,6 +21,8 @@ def plot_collocation_distribution(m=0.0, p=0.0, t=0.12,
     centerline readout answers "has the wake kernel decayed to floor by the
     outlet?" numerically, without having to eyeball a heatmap or scatter.
     """
+    wake_x_scale_up = 4.0
+    wake_x_scale_down = 6.0
     xb, yb, airfoil_poly = generate_naca_polygon(num_points=600, m=m, p=p, t=t)
     xb_plot = xb.cpu().numpy().flatten()
     yb_plot = yb.cpu().numpy().flatten()
@@ -35,11 +37,13 @@ def plot_collocation_distribution(m=0.0, p=0.0, t=0.12,
     dist = shapely.distance(airfoil_poly, pts).reshape(X.shape)
     inside_mask = shapely.contains(airfoil_poly, pts).reshape(X.shape)
 
+    dx = X - wake_x_center
+    scale = np.where(dx >= 0, wake_x_scale_down, wake_x_scale_up)
+    wake_prob = np.exp(-np.abs(Y) / wake_y_scale) * np.exp(-(dx / scale) ** 2)
+
     near_body_prob = np.exp(-dist / near_body_scale)
-    wake_prob = (np.exp(-np.abs(Y) / wake_y_scale) *
-                 np.exp(-((X - wake_x_center) / wake_x_scale) ** 2))
     accept_prob = np.maximum(np.maximum(near_body_prob, wake_prob), floor_prob)
-    accept_prob[inside_mask] = np.nan  # blank out airfoil interior
+    accept_prob[inside_mask] = np.nan
 
     # Actual sampled points, for a direct cross-check against the continuous field
     x_coloc, y_coloc = generate_collocation_points(
@@ -82,7 +86,7 @@ def plot_collocation_distribution(m=0.0, p=0.0, t=0.12,
     y0_idx = np.argmin(np.abs(gy - 0.0))
     centerline_prob = accept_prob[y0_idx, :]
     print("\nWake-centerline (y=0) acceptance probability at sampled x locations:")
-    for x_check in [0.0, 1.0, 1.5, 2.0, 3.0, 4.0, 5.0]:
+    for x_check in [-5.0, -2.5, 0.0, 1.0, 1.5, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0]:
         x_idx = np.argmin(np.abs(gx - x_check))
         print(f"  x={x_check:4.1f} : accept_prob={centerline_prob[x_idx]:.4f}"
               f"{'  <-- at floor' if abs(centerline_prob[x_idx] - floor_prob) < 1e-3 else ''}")
@@ -331,21 +335,21 @@ if __name__ == "__main__":
     os.makedirs('figures', exist_ok=True)
 
     # Playground check: does the wake corridor tilt with alpha now?
-    plot_collocation_distribution_alpha(
-        alpha_deg_list=(-6.0, 0.0, 6.0),
-        near_body_scale=0.25,
-        wake_x_center=1.5,
-        wake_x_scale=3.0,
-        wake_y_scale=0.65,
-        floor_prob=0.1,
-    )
+    # plot_collocation_distribution_alpha(
+    #     alpha_deg_list=(-6.0, 0.0, 6.0),
+    #     near_body_scale=0.30,
+    #     wake_x_center=2.0,
+    #     wake_x_scale=3.0,
+    #     wake_y_scale=1.2,
+    #     floor_prob=0.15
+    # )
 
     x_coloc, y_coloc, airfoil_poly = plot_collocation_distribution(
-        near_body_scale=0.25,
-        wake_x_center=1.5,  # Pulls the dense wake back to hug the trailing edge
-        wake_x_scale=3.0,  # Stretches the wake smoothly all the way to the outlet
-        wake_y_scale=0.65,  # Fattens the wake to catch the +/- 5 degree alpha swing
-        floor_prob=0.1  # Anchors the outer pressure field
+        near_body_scale=0.35,
+        wake_x_center=1.0,  # Pulls the dense wake back to hug the trailing edge
+        wake_x_scale=6.0,  # Stretches the wake smoothly all the way to the outlet
+        wake_y_scale=1.2,  # Fattens the wake to catch the +/- 5 degree alpha swing
+        floor_prob=0.15  # Anchors the outer pressure field
     )
 
     x_np = x_coloc.cpu().numpy().flatten()
