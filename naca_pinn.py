@@ -17,9 +17,9 @@ X_MIN, X_MAX = -2.0, 5.0
 Y_MIN, Y_MAX = -3.0, 3.0
 
 NEAR_BODY_SCALE = 0.25
-WAKE_Y_SCALE = 1.10
-WAKE_X_CENTRE = 1.5
-WAKE_X_SCALE = 3.5
+WAKE_Y_SCALE = 0.60
+WAKE_X_CENTRE = 1.0
+WAKE_X_SCALE = 2.0
 FLOOR_PROB = 0.20
 
 
@@ -153,7 +153,7 @@ def generate_collocation_points_rejection(n_points, airfoil_poly,
 def generate_collocation_points(n_points, airfoil_poly, method, **kwargs):
     if method == 2:
         return generate_collocation_points_boxes(n_points, airfoil_poly, **kwargs)
-    elif method == 4 or method == 5:
+    elif method == 5 or method == 6:
         return generate_collocation_points_rejection(n_points, airfoil_poly, **kwargs)
     else:
         return generate_collocation_points_uniform(n_points, airfoil_poly, **kwargs)
@@ -207,22 +207,6 @@ class ViscousPINN(nn.Module):
 
         return u, v, p
 
-
-def compute_ntk_diagonal(model, x, y):
-    """Helper function to extract the empirical NTK diagonal for plotting."""
-    model.eval()
-    u, _, _ = model(x, y)
-    ntk_diag = []
-
-    for i in range(x.shape[0]):
-        model.zero_grad()
-        u[i].backward(retain_graph=True)
-        grad_norm_sq = sum(param.grad.flatten().pow(2).sum() for param in model.parameters() if param.grad is not None)
-        ntk_diag.append(grad_norm_sq.item())
-
-    model.train()
-    return np.array(ntk_diag)
-
 def compute_pde_residuals(model, x, y):
     x = x.clone().requires_grad_(True)
     y = y.clone().requires_grad_(True)
@@ -257,10 +241,10 @@ def compute_loss(model, x_coloc, y_coloc, x_in, y_in, x_ceil, y_ceil, x_floor, y
     loss_mom_x_raw = F.huber_loss(res_mom_x, torch.zeros_like(res_mom_x), delta=1.0, reduction='none')
     loss_mom_y_raw = F.huber_loss(res_mom_y, torch.zeros_like(res_mom_y), delta=1.0, reduction='none')
 
-    if method == 5:
+    if method in (4,6):
         with torch.no_grad():
             r_mag = torch.sqrt(res_cont.detach() ** 2 + res_mom_x.detach() ** 2 + res_mom_y.detach() ** 2 + 1e-8)
-            coloc_weights = torch.clamp(r_mag / (torch.mean(r_mag) + 1e-8), min=0.1, max=10.0)
+            coloc_weights = torch.clamp(r_mag / (torch.mean(r_mag) + 1e-8), min=0.3, max=3.0)
         loss_cont = torch.mean(coloc_weights * loss_cont_raw)
         loss_mom_x = torch.mean(coloc_weights * loss_mom_x_raw)
         loss_mom_y = torch.mean(coloc_weights * loss_mom_y_raw)
@@ -337,8 +321,9 @@ def train(method, m=0.0, p=0.0, t=0.12, Re=200.0):
         1: "pure_uniform",
         2: "uniform_boxes",
         3: "uniform_rad",
-        4: "rejection_base",
-        5: "rejection_weights"
+        4: "uniform_weights",
+        5: "rejection_base",
+        6: "rejection_weights"
     }
     tag_suffix = method_tags.get(method, "unknown")
 
@@ -348,9 +333,9 @@ def train(method, m=0.0, p=0.0, t=0.12, Re=200.0):
           f"| domain=x[{X_MIN},{X_MAX}] y[{Y_MIN},{Y_MAX}]")
 
     # Generate static points
-    x_bnd, y_bnd, airfoil_poly = generate_naca_polygon(1000, m, p, t, c)
+    x_bnd, y_bnd, airfoil_poly = generate_naca_polygon(500, m, p, t, c)
     x_in, y_in, x_ceil, y_ceil, x_floor, y_floor, x_out, y_out = generate_outer_boundaries(4000)
-    x_coloc, y_coloc = generate_collocation_points(55000, airfoil_poly, method)
+    x_coloc, y_coloc = generate_collocation_points(55500, airfoil_poly, method)
 
     model = ViscousPINN(Re=Re, hidden_dim=128, num_layers=6).to(device)
     optimiser = torch.optim.Adam(model.parameters(), lr=1e-3)
@@ -437,8 +422,11 @@ if __name__ == "__main__":
     # 3. Method 3: Uniform + RAD
     train(method=3, m=0.0, p=0.0, t=0.12, Re=re_val)
 
-    # 4. Method 5: Rejection Sampling
+    # 4. Method 4: Uniform + Dynamic Weights
     train(method=4, m=0.0, p=0.0, t=0.12, Re=re_val)
 
-    # 4. Method 6: Rejection Sampling + Dynamic Weights
+    # 5. Method 5: Rejection Sampling
     train(method=5, m=0.0, p=0.0, t=0.12, Re=re_val)
+
+    # 6. Method 6: Rejection Sampling + Dynamic Weights
+    train(method=6, m=0.0, p=0.0, t=0.12, Re=re_val)

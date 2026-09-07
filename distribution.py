@@ -82,7 +82,7 @@ def plot_collocation_distribution(m=0.0, p=0.0, t=0.12,
         x_min=x_min, x_max=x_max, y_min=y_min, y_max=y_max,
         near_body_scale=near_body_scale, wake_y_scale=wake_y_scale,
         wake_x_centre=wake_x_center, wake_x_scale=wake_x_scale,
-        le_x_centre=le_x_center, le_x_scale=le_x_scale, le_y_scale=le_y_scale
+        method=5
     )
     x_plot = x_coloc.cpu().numpy().flatten()
     y_plot = y_coloc.cpu().numpy().flatten()
@@ -130,16 +130,13 @@ def plot_collocation_distribution(m=0.0, p=0.0, t=0.12,
         print(f"  x={x_check:4.1f} : accept_prob={centerline_prob[x_idx]:.4f}{marker}")
 
 if __name__ == "__main__":
-    plot_comparison_domain(tag="0012", Re=200.0)
+    # plot_comparison_domain(tag="0012", Re=200.0)
 
     plot_collocation_distribution(
         m=0.0, p=0.0, t=0.12,
         near_body_scale=0.25,
-        wake_y_scale=1.1,
-        wake_x_center=1.5,
-        wake_x_scale=3.5,
-        le_x_center=-0.1,
-        le_x_scale=0.0,
-        le_y_scale=0.0,
+        wake_y_scale=0.6,
+        wake_x_center=1.0,
+        wake_x_scale=2.0,
         floor_prob=0.2
     )
