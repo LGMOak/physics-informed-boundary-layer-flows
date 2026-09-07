@@ -16,12 +16,12 @@ print(f"Training on: {device}")
 
 Re = 200.0
 m, p, t = 0.0, 0.0, 0.12
-WALL_P_WEIGHT = 50.0
+WALL_P_WEIGHT = 10.0
 
 VTK_FILES = {
-    -6.0: "openFOAM/results/openFOAM_Re_200_alpha_-6.vtk",
-     0.0: "openFOAM/results/openFOAM_Re_200_alpha_0.vtk",
-     6.0: "openFOAM/results/openFOAM_Re_200_alpha_6.vtk"
+    -6.0: "data/openFOAM_Re_200_alpha_-6.vtk",
+     0.0: "data/openFOAM_Re_200_alpha_0.vtk",
+     6.0: "data/openFOAM_Re_200_alpha_6.vtk"
 }
 
 def naca_camber_thickness(x, m, p, t):
@@ -169,11 +169,8 @@ def tensor_product(spatial_x, spatial_y, param_array):
     return p_flat, x_flat, y_flat
 
 
-def load_wall_pressure_data(alpha_dict, x_bnd, y_bnd):
-    """Loads OpenFOAM surface pressure data for specific alphas and maps to boundary points."""
-    data_targets = {}
-    x_np, y_np = x_bnd.cpu().numpy().flatten(), y_bnd.cpu().numpy().flatten()
-    query_pts = np.stack([x_np, y_np], axis=1)
+def load_wall_pressure_data(alpha_dict):
+    cfd_targets = {}
 
     for alpha_deg, vtk_path in alpha_dict.items():
         if not os.path.exists(vtk_path):
@@ -183,22 +180,29 @@ def load_wall_pressure_data(alpha_dict, x_bnd, y_bnd):
         if 'p' not in mesh.point_data and 'p' in mesh.cell_data:
             mesh = mesh.cell_data_to_point_data()
 
-        src_pts = mesh.points[:, :2]
-        p_vals = np.asarray(mesh.point_data['p']).reshape(-1)
+        pts = mesh.points[:, :2]
+        p_vals = np.asarray(mesh.point_data['p']).reshape(-1, 1)
 
-        # cKDTree for fast nearest-neighbor mapping
-        tree = cKDTree(src_pts)
-        dist, idx = tree.query(query_pts, k=1)
-        p_target = p_vals[idx]
+        # Filter blunt TE base / numerical spikes
+        clean_mask = (pts[:, 0] < 0.99)
+        x_clean = pts[clean_mask, 0:1]
+        y_clean = pts[clean_mask, 1:2]
+        p_clean = p_vals[clean_mask]
 
-        data_targets[np.deg2rad(alpha_deg)] = torch.tensor(p_target.reshape(-1, 1), dtype=torch.float32).to(device)
-        print(f"Loaded {len(p_target)} target points for AoA = {alpha_deg} deg | Max match dist: {dist.max():.4f}")
+        a_rad = np.deg2rad(alpha_deg)
+        a_tensor = torch.full((len(x_clean), 1), a_rad, dtype=torch.float32).to(device)
+        x_tensor = torch.tensor(x_clean, dtype=torch.float32, requires_grad=True).to(device)
+        y_tensor = torch.tensor(y_clean, dtype=torch.float32, requires_grad=True).to(device)
+        p_tensor = torch.tensor(p_clean, dtype=torch.float32).to(device)
 
-    return data_targets
+        cfd_targets[a_rad] = (a_tensor, x_tensor, y_tensor, p_tensor)
+        print(f"Loaded {len(p_clean)} clean CFD surface points for AoA = {alpha_deg:+.1f}°")
+
+    return cfd_targets
 
 class ViscousOperator(nn.Module):
     def __init__(self, alpha_min_deg=-6.0, alpha_max_deg=6.0, Re=200.0,
-                 trunk_dim=128, branch_dim=64, p_dim=64, trunk_layers=6):
+                 trunk_dim=128, branch_dim=64, p_dim=96, trunk_layers=6):
         super().__init__()
         self.phi = nn.Tanh()
 
@@ -291,13 +295,13 @@ def compute_pde_residuals(model, alpha, x, y):
 
     return continuity, mom_x, mom_y
 
+
 def compute_loss(model, aoa_coloc, x_coloc, y_coloc,
                  alpha_in, x_in, y_in,
                  alpha_tb, x_tb, y_tb,
                  alpha_out, x_out, y_out,
                  alpha_bnd, x_bnd, y_bnd,
-                 data_targets=None, x_bnd_base=None, y_bnd_base=None):
-    # Physics Residuals
+                 cfd_targets=None):
     res_cont, res_mom_x, res_mom_y = compute_pde_residuals(model, aoa_coloc, x_coloc, y_coloc)
 
     with torch.no_grad():
@@ -308,22 +312,19 @@ def compute_loss(model, aoa_coloc, x_coloc, y_coloc,
     loss_cont = F.huber_loss(res_cont, torch.zeros_like(res_cont), delta=1.0, reduction='none')
     loss_mom_x = F.huber_loss(res_mom_x, torch.zeros_like(res_mom_x), delta=1.0, reduction='none')
     loss_mom_y = F.huber_loss(res_mom_y, torch.zeros_like(res_mom_y), delta=1.0, reduction='none')
-
     loss_pde = torch.mean(coloc_weights * (loss_cont + loss_mom_x + loss_mom_y))
 
     # 2. Wall (No-Slip)
     u_b, v_b, _ = model(alpha_bnd, x_bnd, y_bnd)
     loss_wall = torch.mean(u_b ** 2 + v_b ** 2)
 
-    # 3. Inlet
+    # 3. Outer Boundaries
     u_in, v_in, _ = model(alpha_in, x_in, y_in)
     loss_inlet = torch.mean((u_in - torch.cos(alpha_in)) ** 2 + (v_in - torch.sin(alpha_in)) ** 2)
 
-    # 4. Ceiling & Floor
     u_s, v_s, _ = model(alpha_tb, x_tb, y_tb)
     loss_horizon = torch.mean((u_s - torch.cos(alpha_tb)) ** 2 + (v_s - torch.sin(alpha_tb)) ** 2)
 
-    # 5. Outlet
     x_out = x_out.clone().requires_grad_(True)
     y_out = y_out.clone().requires_grad_(True)
     u_o, v_o, p_o = model(alpha_out, x_out, y_out)
@@ -331,21 +332,18 @@ def compute_loss(model, aoa_coloc, x_coloc, y_coloc,
     v_o_x = torch.autograd.grad(v_o, x_out, torch.ones_like(v_o), create_graph=True)[0]
     loss_out = torch.mean(p_o ** 2 + u_o_x ** 2 + v_o_x ** 2)
 
-    # 6. OpenFOAM Data Loss with Trailing Edge Mask
+    # 4. Exact CFD Surface Data Loss
     loss_data = torch.tensor(0.0, device=device)
-    if data_targets is not None:
-        dist_from_te = torch.abs(x_bnd_base - 1.0)
-        te_mask = (dist_from_te > 0.01).float()
-
-        for alpha_rad, p_target in data_targets.items():
-            a_t = torch.full_like(x_bnd_base, alpha_rad)
-            _, _, p_pred = model(a_t, x_bnd_base, y_bnd_base)
-            loss_data += torch.sum(te_mask * (p_pred - p_target) ** 2) / (te_mask.sum() + 1e-9)
-
-        loss_data = loss_data / len(data_targets)
+    if cfd_targets is not None:
+        for a_tensor, x_c, y_c, p_true in cfd_targets.values():
+            _, _, p_pred = model(a_tensor, x_c, y_c)
+            loss_data += torch.mean((p_pred - p_true) ** 2)
+        loss_data = loss_data / len(cfd_targets)
 
     loss_bc = loss_wall + loss_inlet + loss_horizon + loss_out
-    total_loss = loss_pde + (10.0 * loss_bc) + (WALL_P_WEIGHT * loss_data)
+
+    # BALANCED WEIGHTS: Wall pressure set to 10.0 to match BC scale
+    total_loss = loss_pde + (10.0 * loss_bc) + (10.0 * loss_data)
 
     terms = {"PDE": loss_pde.item(), "Wall": loss_wall.item(), "Data": loss_data.item()}
     return total_loss, terms
@@ -363,9 +361,9 @@ def train(m=0.0, p=0.0, t=0.12, Re=500.0, alpha_min_deg=-6.0, alpha_max_deg=6.0)
     x_in, y_in, x_ceil, y_ceil, x_floor, y_floor, x_out, y_out = generate_outer_boundaries(15000)
     x_slip, y_slip = torch.cat([x_ceil, x_floor]), torch.cat([y_ceil, y_floor])
 
-    a_coloc, x_coloc, y_coloc = generate_collocation_points_per_alpha(80000, airfoil_poly, alphas)
+    a_coloc, x_coloc, y_coloc = generate_collocation_points_per_alpha(60000, airfoil_poly, alphas)
 
-    data_targets = load_wall_pressure_data(VTK_FILES, x_bnd, y_bnd)
+    data_targets = load_wall_pressure_data(VTK_FILES)
 
     def create_loader(x, y, batch_size):
         dataset = TensorDataset(*tensor_product(x, y, alphas))
@@ -413,7 +411,7 @@ def train(m=0.0, p=0.0, t=0.12, Re=500.0, alpha_min_deg=-6.0, alpha_max_deg=6.0)
                 a_s, x_s, y_s,
                 a_o, x_o, y_o,
                 a_b, x_b, y_b,
-                data_targets=data_targets, x_bnd_base=x_bnd, y_bnd_base=y_bnd
+                cfd_targets=data_targets
             )
 
             loss.backward()
