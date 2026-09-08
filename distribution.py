@@ -135,8 +135,8 @@ if __name__ == "__main__":
     plot_collocation_distribution(
         m=0.0, p=0.0, t=0.12,
         near_body_scale=0.25,
-        wake_y_scale=0.6,
+        wake_y_scale=1.0,
         wake_x_center=1.0,
-        wake_x_scale=2.0,
+        wake_x_scale=2.5,
         floor_prob=0.2
     )

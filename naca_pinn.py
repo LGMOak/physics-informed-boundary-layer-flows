@@ -17,9 +17,9 @@ X_MIN, X_MAX = -2.0, 5.0
 Y_MIN, Y_MAX = -3.0, 3.0
 
 NEAR_BODY_SCALE = 0.25
-WAKE_Y_SCALE = 0.60
+WAKE_Y_SCALE = 1.25
 WAKE_X_CENTRE = 1.0
-WAKE_X_SCALE = 2.0
+WAKE_X_SCALE = 2.5
 FLOOR_PROB = 0.20
 
 
@@ -71,9 +71,6 @@ def generate_collocation_points_uniform(n_points, airfoil_poly, x_min=X_MIN, x_m
 
 def generate_collocation_points_boxes(n_points, airfoil_poly, x_min=X_MIN, x_max=X_MAX, y_min=Y_MIN, y_max=Y_MAX):
     """Method 2: Uniform bounding boxes. Budgets points into distinct spatial regions."""
-    # n_foil = int(0.35 * n_points)
-    # n_wake = int(0.35 * n_points)
-    # n_ambient = n_points - n_foil - n_wake
     n_box = int(0.5 * n_points)
     n_ambient = n_points - n_box
 
@@ -85,15 +82,10 @@ def generate_collocation_points_boxes(n_points, airfoil_poly, x_min=X_MIN, x_max
         mask = ~shapely.contains(airfoil_poly, pts)
         return bx[mask][:n], by[mask][:n]
 
-    # # Foil bounding box
-    # xf, yf = sample_box(n_foil, -0.5, 1.5, -0.5, 0.5)
-    # # Wake bounding box
-    # xw, yw = sample_box(n_wake, 1.0, x_max, -1.0, 1.0)
-
     # Ambient bounding box
     xa, ya = sample_box(n_ambient, x_min, x_max, y_min, y_max)
     # Combined wake/surface box
-    xb, yb = sample_box(n_box, -1.0, x_max, -1.0, 1.0)
+    xb, yb = sample_box(n_box, -1.0, 2.0, -1.0, 1.0)
 
     # x_all = np.concatenate([xf, xw, xa])
     # y_all = np.concatenate([yf, yw, ya])
