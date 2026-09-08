@@ -95,7 +95,7 @@ def compare_foam_and_pinn(vtk_path, model_path, Re=200.0, m=0.0, p=0.0, t=0.12, 
 
     tag = f"{int(m * 100)}{int(p * 10)}{int(t * 100):02d}"
     os.makedirs('figures', exist_ok=True)
-    out_path = f'figures/foam_vs_pinn_{tag}_Re{int(Re)}_rej.png'
+    out_path = f'figures/foam_vs_pinn_{tag}_Re{int(Re)}_full.png'
     plt.tight_layout()
     plt.savefig(out_path, dpi=150, bbox_inches='tight')
     print(f"Saved {out_path}")
@@ -122,7 +122,7 @@ if __name__ == "__main__":
     VTK_FILE = "data/openFOAM_2487.vtk"
     TAG = "0012"
     RE = 200.0
-    PINN_MODEL = f"data/viscous_pinn_{TAG}_Re{int(RE)}_rej.pth"
+    PINN_MODEL = f"data/viscous_pinn_{TAG}_Re{int(RE)}_full.pth"
 
     compare_foam_and_pinn(
         vtk_path=VTK_FILE,
@@ -134,17 +134,17 @@ if __name__ == "__main__":
         t=0.12
     )
 
-    VTK_FILE = "data/openFOAM_2035.vtk"
-    TAG = "2412"
-    RE = 200.0
-    PINN_MODEL = f"data/viscous_pinn_{TAG}_Re{int(RE)}_rej.pth"
-
-    compare_foam_and_pinn(
-        vtk_path=VTK_FILE,
-        model_path=PINN_MODEL,
-        Re=RE,
-        resolution=250,
-        m=0.02,
-        p=0.4,
-        t=0.12
-    )
+    # VTK_FILE = "data/openFOAM_2035.vtk"
+    # TAG = "2412"
+    # RE = 200.0
+    # PINN_MODEL = f"data/viscous_pinn_{TAG}_Re{int(RE)}_rej.pth"
+    #
+    # compare_foam_and_pinn(
+    #     vtk_path=VTK_FILE,
+    #     model_path=PINN_MODEL,
+    #     Re=RE,
+    #     resolution=250,
+    #     m=0.02,
+    #     p=0.4,
+    #     t=0.12
+    # )

@@ -25,8 +25,8 @@ LE_X_CENTRE = -0.1
 FLOOR_PROB = 0.15
 
 WALL_P_Weight = 50.0
-OPENFOAM = "data/openFOAM_2035.vtk"
-OPENFOAM_SURFACE = "data/airfoil_2035.vtk"
+OPENFOAM = "data/openFOAM_2487.vtk"
+OPENFOAM_SURFACE = "data/airfoil_2487.vtk"
 
 def naca_camber_thickness(x, m, p, t):
     yt = 5 * t * (0.2969 * np.sqrt(x) - 0.1260 * x - 0.3516 * x ** 2 + 0.2843 * x ** 3 - 0.1015 * x ** 4)
