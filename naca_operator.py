@@ -6,7 +6,6 @@ import shapely
 from shapely.geometry import Polygon
 import torch.nn.functional as F
 import pyvista as pv
-from scipy.spatial import cKDTree
 from torch.utils.data import TensorDataset, DataLoader
 import itertools
 
@@ -348,7 +347,7 @@ def compute_loss(model, aoa_coloc, x_coloc, y_coloc,
     terms = {"PDE": loss_pde.item(), "Wall": loss_wall.item(), "Data": loss_data.item()}
     return total_loss, terms
 
-def train(m=0.0, p=0.0, t=0.12, Re=500.0, alpha_min_deg=-6.0, alpha_max_deg=6.0):
+def train(m=0.0, p=0.0, t=0.12, Re=200.0, alpha_min_deg=-6.0, alpha_max_deg=6.0):
     c = 1.0
     tag = f"{int(m * 100)}{int(p * 10)}{int(t * 100):02d}"
     print(f"\nTraining PI-DeepONet NACA {tag}, alpha range: [{alpha_min_deg:.0f}, {alpha_max_deg:.0f}]")
