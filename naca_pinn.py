@@ -18,13 +18,12 @@ X_MIN, X_MAX = -2.0, 5.0
 Y_MIN, Y_MAX = -3.0, 3.0
 
 NEAR_BODY_SCALE = 0.25
-WAKE_Y_SCALE = 1.10
-WAKE_X_CENTRE = 1.5
-WAKE_X_SCALE = 3.5
-LE_X_CENTRE = -0.1
-FLOOR_PROB = 0.15
+WAKE_Y_SCALE = 1.25
+WAKE_X_CENTRE = 1.0
+WAKE_X_SCALE = 2.5
+FLOOR_PROB = 0.20
 
-WALL_P_Weight = 50.0
+WALL_P_Weight = 5.0
 OPENFOAM = "data/openFOAM_2487.vtk"
 OPENFOAM_SURFACE = "data/airfoil_2487.vtk"
 
@@ -122,8 +121,8 @@ def generate_collocation_points_rejection(n_points, airfoil_poly,
     to_tensor = lambda arr: torch.tensor(arr, dtype=torch.float32).view(-1, 1).to(device)
     return to_tensor(x_all), to_tensor(y_all)
 
-def generate_collocation_points(n_points, airfoil_poly, **kwargs):
-    if USE_REJECTION_SAMPLING:
+def generate_collocation_points(n_points, airfoil_poly, use_rejection=USE_REJECTION_SAMPLING, **kwargs):
+    if use_rejection:
         return generate_collocation_points_rejection(n_points, airfoil_poly, **kwargs)
     return generate_collocation_points_uniform(n_points, airfoil_poly, **kwargs)
 
@@ -261,7 +260,7 @@ def compute_loss(model, x_coloc, y_coloc, x_in, y_in, x_ceil, y_ceil, x_floor, y
         with torch.no_grad():
             r_mag = torch.sqrt(res_cont.detach() ** 2 + res_mom_x.detach() ** 2 + res_mom_y.detach() ** 2 + 1e-8)
             w_raw = r_mag / (torch.mean(r_mag) + 1e-8)
-            coloc_weights = torch.clamp(w_raw, min=0.1, max=10.0)
+            coloc_weights = torch.clamp(w_raw, min=0.3, max=3.0)
 
             w_min = coloc_weights.min().item()
             w_max = coloc_weights.max().item()
@@ -356,18 +355,20 @@ def sample_points(model, x_coloc, y_coloc, airfoil_poly, n_add=500, n_candidate_
 
 
 
-def train(m=0.0, p=0.0, t=0.12, Re=200.0, sensors=None):
+def train(m=0.0, p=0.0, t=0.12, Re=200.0, sensors=None, use_rejection=USE_REJECTION_SAMPLING):
     c = 1.0
-    sampling_tag = "full" if sensors is None else "limited"
+    sampling_tag = "rejection" if use_rejection else "uniform"
+    sensor_tag = "full" if sensors is None else f"taps{sensors}"
     tag = f"{int(m * 100)}{int(p * 10)}{int(t * 100):02d}"
-    run_tag = f"{tag}_Re{int(Re)}_{sampling_tag}"
-    print(f"\nTraining Viscous NACA {tag}, Re={Re:.0f} | sampling={sampling_tag} "
+    run_tag = f"{tag}_Re{int(Re)}_{sampling_tag}_weights_{sensor_tag}"
+    print(f"\nTraining Viscous NACA {tag}, Re={Re:.0f} | sampling={sampling_tag}  | "
+          f"sensors={sensor_tag} "
           f"| domain=x[{X_MIN},{X_MAX}] y[{Y_MIN},{Y_MAX}]")
 
     # Generate static points
     x_bnd, y_bnd, airfoil_poly = generate_naca_polygon(1000, m, p, t, c)
     x_in, y_in, x_ceil, y_ceil, x_floor, y_floor, x_out, y_out = generate_outer_boundaries(4000)
-    x_coloc, y_coloc = generate_collocation_points(55000, airfoil_poly)
+    x_coloc, y_coloc = generate_collocation_points(55000, airfoil_poly, use_rejection=use_rejection)
 
     p_wall_target = load_wall_pressure_values(OPENFOAM_SURFACE, n_sensors=sensors)
 
@@ -378,12 +379,6 @@ def train(m=0.0, p=0.0, t=0.12, Re=200.0, sensors=None):
         optimiser, mode='min', factor=0.5, patience=1500, threshold=1e-4, min_lr=1e-6
     )
     epochs = 20000
-
-    use_rad = not USE_REJECTION_SAMPLING
-    rad_start_epoch = 6000
-    rad_interval = 1000
-    n_add_per_rad = 1000
-    rad_stop_epoch = 12000
 
     weight_history = []
 
@@ -397,26 +392,22 @@ def train(m=0.0, p=0.0, t=0.12, Re=200.0, sensors=None):
         optimiser.step()
         scheduler.step(loss.item())
 
+        weight_history.append((terms['w_min'], terms['w_mean'], terms['w_max']))
+
         if epoch % 500 == 0:
             current_lr = optimiser.param_groups[0]['lr']
+            wallp_frac = (WALL_P_Weight * terms['WallP']) / max(loss.item(), 1e-12)
             print(f"Epoch {epoch:5d} | Loss: {loss.item():.6f} | LR: {current_lr:.2e} | "
                   f"Cont: {terms['Cont']:.5f} | MomX: {terms['MomX']:.5f} | MomY: {terms['MomY']:.5f} | "
+                  f"WallP: {terms['WallP']:.5f} (={wallp_frac * 100:.1f}% of loss) | "
                   f"W_Min: {terms['w_min']:.2f} | W_Max: {terms['w_max']:.2f}")
-
-        if use_rad and rad_start_epoch <= epoch <= rad_stop_epoch and epoch % rad_interval == 0:
-            x_coloc, y_coloc = sample_points(
-                model, x_coloc, y_coloc, airfoil_poly,
-                n_add=n_add_per_rad,
-                n_candidate_pool=80000
-            )
-            print(f"RAD Added {n_add_per_rad} high-error points. New dataset size: {x_coloc.shape[0]}")
 
     print("\nPhase 2: L-BFGS...")
     model.eval()
     res_cont, res_mom_x, res_mom_y = compute_pde_residuals(model, x_coloc, y_coloc)
     with torch.no_grad():
         r_mag = torch.sqrt(res_cont.detach() ** 2 + res_mom_x.detach() ** 2 + res_mom_y.detach() ** 2 + 1e-8)
-        frozen_weights = torch.clamp(r_mag / (torch.mean(r_mag) + 1e-8), min=0.1, max=10.0)
+        frozen_weights = torch.clamp(r_mag / (torch.mean(r_mag) + 1e-8), min=0.3, max=3.0)
     model.train()
 
     print(f"L-BFGS frozen weight snapshot: min={frozen_weights.min().item():.2f} "
@@ -453,8 +444,16 @@ def train(m=0.0, p=0.0, t=0.12, Re=200.0, sensors=None):
 
 
 if __name__ == "__main__":
-    train(m=0.0, p=0.0, t=0.12, Re=200.0)
+    # Uniform + Weights
+    train(m=0.0, p=0.0, t=0.12, Re=200.0, use_rejection=False)
 
-    train(m=0.02, p=0.4, t=0.12, Re=200.0)
+    # Rejection Sampling
+    train(m=0.0, p=0.0, t=0.12, Re=200.0, use_rejection=True)
 
-    train(m=0.0, p=0.0, t=0.12, Re=200.0, sensors=12)
+    # Limited Uniform
+    train(m=0.0, p=0.0, t=0.12, Re=200.0, use_rejection=False, sensors=12)
+
+    # Limited Rejection
+    train(m=0.0, p=0.0, t=0.12, Re=200.0, use_rejection=True, sensors=12)
+
+    # train(m=0.02, p=0.4, t=0.12, Re=200.0)
