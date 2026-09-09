@@ -13,9 +13,7 @@ os.makedirs(FIGURES_DIR, exist_ok=True)
 
 # Define the models we want to compare based on your naca_pinn_4.py runs
 RUN_CONFIGS = {
-    "Uniform (Full CFD)": "uniform_weights_full",
     "Rejection (Full CFD)": "rejection_weights_full",
-    "Uniform (12 Taps)": "uniform_weights_taps12",
     "Rejection (12 Taps, Linear)": "rejection_weights_taps12",
     "Rejection (12 Taps, Clustered)": "rejection_weights_taps12clustered",
 }
@@ -141,7 +139,7 @@ def plot_field_comparison(result, label, file_suffix, m, p, t, Re):
     plt.close(fig)
 
 
-def plot_sensor_placement(vtk_path, n_sensors, m=0.0, p=0.0, t=0.12, label=None):
+def plot_sensor_placement(vtk_path, n_sensors, m=0.0, p=0.0, t=0.12, label=None, tap_method='cosine'):
     """Visualise where the wall-pressure supervision taps land on the airfoil surface.
     Kept separate from training so it can be called standalone to sanity-check a tap
     layout (e.g. linear vs. cosine-clustered) before committing to a training run."""
@@ -149,7 +147,7 @@ def plot_sensor_placement(vtk_path, n_sensors, m=0.0, p=0.0, t=0.12, label=None)
     xb_plot = np.append(xb.cpu().numpy().flatten(), xb.cpu().numpy().flatten()[0])
     yb_plot = np.append(yb.cpu().numpy().flatten(), yb.cpu().numpy().flatten()[0])
 
-    x_cfd, y_cfd, _ = load_wall_pressure_values(vtk_path, n_sensors=n_sensors)
+    x_cfd, y_cfd, _ = load_wall_pressure_values(vtk_path, n_sensors=n_sensors, tap_method=tap_method)
     x_sensors = x_cfd.detach().cpu().numpy()
     y_sensors = y_cfd.detach().cpu().numpy()
 
@@ -167,6 +165,42 @@ def plot_sensor_placement(vtk_path, n_sensors, m=0.0, p=0.0, t=0.12, label=None)
     ax.grid(True, alpha=0.3)
 
     out_path = f"{FIGURES_DIR}/sensor_placement_{title_label.replace(' ', '_')}.png"
+    plt.tight_layout()
+    plt.savefig(out_path, dpi=150, bbox_inches='tight')
+    print(f"Saved {out_path}")
+    plt.close(fig)
+
+
+def plot_sensor_placement_grid(vtk_path, configs, m=0.0, p=0.0, t=0.12):
+    """Side-by-side comparison of multiple tap layouts on one figure.
+    configs: list of (label, n_sensors, tap_method) tuples, e.g.
+        [("Full CFD", None, None), ("Sparse, Linear", 12, "linear"), ("Sparse, Clustered", 12, "cosine")]
+    """
+    xb, yb, _ = generate_naca_polygon(num_points=600, m=m, p=p, t=t)
+    xb_plot = np.append(xb.cpu().numpy().flatten(), xb.cpu().numpy().flatten()[0])
+    yb_plot = np.append(yb.cpu().numpy().flatten(), yb.cpu().numpy().flatten()[0])
+
+    fig, axes = plt.subplots(1, len(configs), figsize=(6 * len(configs), 4), sharey=True)
+    if len(configs) == 1:
+        axes = [axes]
+
+    for ax, (label, n_sensors, tap_method) in zip(axes, configs):
+        x_cfd, y_cfd, _ = load_wall_pressure_values(
+            vtk_path, n_sensors=n_sensors, tap_method=tap_method or 'cosine'
+        )
+        x_sensors = x_cfd.detach().cpu().numpy()
+        y_sensors = y_cfd.detach().cpu().numpy()
+
+        ax.plot(xb_plot, yb_plot, 'k-', linewidth=1.5)
+        ax.scatter(x_sensors, y_sensors, color='red', s=50, zorder=5)
+        ax.set_title(f"{label}\n(n={len(x_sensors)})", fontsize=11)
+        ax.set_xlabel("x/c")
+        ax.axis('equal')
+        ax.grid(True, alpha=0.3)
+
+    axes[0].set_ylabel("y")
+
+    out_path = f"{FIGURES_DIR}/sensor_placement_comparison.png"
     plt.tight_layout()
     plt.savefig(out_path, dpi=150, bbox_inches='tight')
     print(f"Saved {out_path}")
@@ -289,8 +323,15 @@ if __name__ == "__main__":
     VTK_FILE = "data/openFOAM_2487.vtk"
     SURFACE_VTK = "data/airfoil_2487.vtk"
 
-    # Sanity-check both tap layouts before/after training
-    plot_sensor_placement(SURFACE_VTK, n_sensors=12, label="clustered")
+    # Side-by-side sanity-check of all three tap layouts before/after training
+    plot_sensor_placement_grid(
+        SURFACE_VTK,
+        configs=[
+            ("Full CFD", None, None),
+            ("Sparse, Linear", 12, "linear"),
+            ("Sparse, Clustered", 12, "cosine"),
+        ],
+    )
 
     compare_all_methods(
         vtk_path=VTK_FILE,

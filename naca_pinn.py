@@ -6,7 +6,6 @@ import shapely
 from shapely.geometry import Polygon
 import torch.nn.functional as F
 import pyvista as pv
-from scipy.spatial import cKDTree
 
 device = torch.device("cuda" if torch.cuda.is_available() else
                       "xpu" if torch.xpu.is_available() else "cpu")
@@ -145,7 +144,7 @@ def generate_outer_boundaries(n_points=1000, x_min=X_MIN, x_max=X_MAX, y_min=Y_M
             to_tensor(x_floor), to_tensor(y_floor), to_tensor(x_out), to_tensor(y_out))
 
 
-def load_wall_pressure_values(vtk_path, n_sensors=None):
+def load_wall_pressure_values(vtk_path, n_sensors=None, sensor_method='cosine'):
     """
     Directly loads exact point coordinates and pressure values from OpenFOAM CFD data,
     bypassing all interpolation to serve as ground-truth targets for PINN training.
@@ -164,58 +163,67 @@ def load_wall_pressure_values(vtk_path, n_sensors=None):
     src_pts = src_pts[order]
     p_vals = p_vals[order]
 
-    # 2. downsample if a specific number of sensors is requested
+    # downsample if a specific number of sensors is requested
     if n_sensors is not None:
-        # Split into upper and lower surfaces
-        top_mask = src_pts[:, 1] >= -1e-5
-        bot_mask = src_pts[:, 1] < -1e-5
+        if sensor_method == 'linear':
+            idx = np.linspace(0, len(p_vals) - 1, n_sensors, dtype=int)
+            src_pts = src_pts[idx]
+            p_vals = p_vals[idx]
 
-        top_pts, top_p = src_pts[top_mask], p_vals[top_mask]
-        bot_pts, bot_p = src_pts[bot_mask], p_vals[bot_mask]
+        elif sensor_method == 'cosine':
+            # Split into upper and lower surfaces
+            top_mask = src_pts[:, 1] >= -1e-5
+            bot_mask = src_pts[:, 1] < -1e-5
 
-        # Divide sensors evenly between top and bottom
-        n_top = n_sensors // 2
-        n_bot = n_sensors - n_top
+            top_pts, top_p = src_pts[top_mask], p_vals[top_mask]
+            bot_pts, bot_p = src_pts[bot_mask], p_vals[bot_mask]
 
-        # Create ideal Cosine-spaced X coordinates (clusters at x=0 and x=1)
-        beta_top = np.linspace(0, np.pi, n_top)
-        ideal_x_top = 0.5 * (1 - np.cos(beta_top))
+            # Divide sensors evenly between top and bottom
+            n_top = n_sensors // 2
+            n_bot = n_sensors - n_top
 
-        beta_bot = np.linspace(0, np.pi, n_bot)
-        ideal_x_bot = 0.5 * (1 - np.cos(beta_bot))
+            # Generate n+1 points, then slice [1:] to skip the exact x=0 point
+            beta_top = np.linspace(0, np.pi, n_top + 1)[1:]
+            ideal_x_top = 0.5 * (1 - np.cos(beta_top))
 
-        # Find the closest actual OpenFOAM points to these ideal X coordinates
-        chosen_pts = []
-        chosen_p = []
+            beta_bot = np.linspace(0, np.pi, n_bot + 1)[1:]
+            ideal_x_bot = 0.5 * (1 - np.cos(beta_bot))
 
-        for x_target in ideal_x_top:
-            idx = np.argmin(np.abs(top_pts[:, 0] - x_target))
-            chosen_pts.append(top_pts[idx])
-            chosen_p.append(top_p[idx])
+            # Find the closest OpenFOAM points to these ideal X coordinates
+            chosen_pts = []
+            chosen_p = []
 
-        for x_target in ideal_x_bot:
-            idx = np.argmin(np.abs(bot_pts[:, 0] - x_target))
-            chosen_pts.append(bot_pts[idx])
-            chosen_p.append(bot_p[idx])
+            for x_target in ideal_x_top:
+                idx = np.argmin(np.abs(top_pts[:, 0] - x_target))
+                chosen_pts.append(top_pts[idx])
+                chosen_p.append(top_p[idx])
 
-        # Convert lists to arrays first
-        chosen_pts = np.array(chosen_pts)
-        chosen_p = np.array(chosen_p)
+            for x_target in ideal_x_bot:
+                idx = np.argmin(np.abs(bot_pts[:, 0] - x_target))
+                chosen_pts.append(bot_pts[idx])
+                chosen_p.append(bot_p[idx])
 
-        # Filter out any duplicate coordinates
-        unique_pts, unique_indices = np.unique(chosen_pts, axis=0, return_index=True)
+            # Convert lists to arrays
+            chosen_pts = np.array(chosen_pts)
+            chosen_p = np.array(chosen_p)
 
-        src_pts = unique_pts
-        p_vals = chosen_p[unique_indices]
+            # Filter out any duplicate coordinates
+            unique_pts, unique_indices = np.unique(chosen_pts, axis=0, return_index=True)
 
-        # Convert directly to device tensors
-        x_cfd = torch.tensor(src_pts[:, 0:1], dtype=torch.float32, requires_grad=True).to(device)
-        y_cfd = torch.tensor(src_pts[:, 1:2], dtype=torch.float32, requires_grad=True).to(device)
-        p_cfd = torch.tensor(p_vals, dtype=torch.float32).to(device)
+            src_pts = unique_pts
+            p_vals = chosen_p[unique_indices]
 
-        print(f"Loaded {len(p_vals)} exact ground-truth OpenFOAM points for pressure boundary condition.")
+        else:
+            raise ValueError(f"Unknown tap_method '{sensor_method}', expected 'linear' or 'cosine'")
 
-        return x_cfd, y_cfd, p_cfd
+    # Convert directly to device tensors
+    x_cfd = torch.tensor(src_pts[:, 0:1], dtype=torch.float32, requires_grad=True).to(device)
+    y_cfd = torch.tensor(src_pts[:, 1:2], dtype=torch.float32, requires_grad=True).to(device)
+    p_cfd = torch.tensor(p_vals, dtype=torch.float32).to(device)
+
+    print(f"Loaded {len(p_vals)} exact ground-truth OpenFOAM points for pressure boundary condition.")
+
+    return x_cfd, y_cfd, p_cfd
 
 
 class ViscousPINN(nn.Module):
@@ -391,7 +399,8 @@ def sample_points(model, x_coloc, y_coloc, airfoil_poly, n_add=500, n_candidate_
     return x_new, y_new
 
 
-def train(m=0.0, p=0.0, t=0.12, Re=200.0, sensors=None, use_rejection=USE_REJECTION_SAMPLING, sensor_label=None):
+def train(m=0.0, p=0.0, t=0.12, Re=200.0, sensors=None, use_rejection=USE_REJECTION_SAMPLING,
+          sensor_label=None, tap_method='cosine'):
     c = 1.0
     sampling_tag = "rejection" if use_rejection else "uniform"
     sensor_tag = "full" if sensors is None else (sensor_label if sensor_label else f"taps{sensors}")
@@ -406,7 +415,7 @@ def train(m=0.0, p=0.0, t=0.12, Re=200.0, sensors=None, use_rejection=USE_REJECT
     x_in, y_in, x_ceil, y_ceil, x_floor, y_floor, x_out, y_out = generate_outer_boundaries(4000)
     x_coloc, y_coloc = generate_collocation_points(55000, airfoil_poly, use_rejection=use_rejection)
 
-    p_wall_target = load_wall_pressure_values(OPENFOAM_SURFACE, n_sensors=sensors)
+    p_wall_target = load_wall_pressure_values(OPENFOAM_SURFACE, n_sensors=sensors, sensor_method=tap_method)
 
     model = ViscousPINN(Re=Re, hidden_dim=128, num_layers=6).to(device)
     optimiser = torch.optim.Adam(model.parameters(), lr=1e-3)
@@ -479,18 +488,14 @@ def train(m=0.0, p=0.0, t=0.12, Re=200.0, sensors=None, use_rejection=USE_REJECT
     np.save(f'data/weight_history_{run_tag}.npy', np.array(weight_history))
 
 if __name__ == "__main__":
-    # Uniform + Weights
-    # train(m=0.0, p=0.0, t=0.12, Re=200.0, use_rejection=False)
+    # Full coverage
+    train(m=0.0, p=0.0, t=0.12, Re=200.0, use_rejection=True)
 
-    # Rejection Sampling
-    # train(m=0.0, p=0.0, t=0.12, Re=200.0, use_rejection=True)
+    # sparse, uniform sampling
+    train(m=0.0, p=0.0, t=0.12, Re=200.0, use_rejection=True, sensors=12, tap_method='linear')
 
-    # Limited Uniform
-    # train(m=0.0, p=0.0, t=0.12, Re=200.0, use_rejection=False, sensors=12)
-
-    # Limited Rejection
-    # train(m=0.0, p=0.0, t=0.12, Re=200.0, use_rejection=True, sensors=12)
-
-    train(m=0.0, p=0.0, t=0.12, Re=200.0, use_rejection=True, sensors=12, sensor_label="taps12clustered")
+    # sparse, clustered sampling
+    train(m=0.0, p=0.0, t=0.12, Re=200.0, use_rejection=True, sensors=12, tap_method='cosine',
+          sensor_label="taps12clustered")
 
     # train(m=0.02, p=0.4, t=0.12, Re=200.0)
