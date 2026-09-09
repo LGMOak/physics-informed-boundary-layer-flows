@@ -1,152 +1,51 @@
 Training on: cuda
 
-Training Viscous NACA 0012, Re=200 | sampling=full | domain=x[-2.0,5.0] y[-3.0,3.0]
-Loaded 634 exact ground-truth OpenFOAM points for pressure boundary condition.
-Phase 1: Adam...
-Epoch     0 | Loss: 27.278191 | LR: 1.00e-03 | Cont: 0.03328 | MomX: 0.01747 | MomY: 0.05259 | W_Min: 0.13 | W_Max: 1.64
-Epoch   500 | Loss: 0.372808 | LR: 1.00e-03 | Cont: 0.00833 | MomX: 0.20213 | MomY: 0.03228 | W_Min: 0.10 | W_Max: 10.00
-Epoch  1000 | Loss: 0.068817 | LR: 1.00e-03 | Cont: 0.00503 | MomX: 0.03590 | MomY: 0.02115 | W_Min: 0.10 | W_Max: 10.00
-Epoch  1500 | Loss: 0.035109 | LR: 1.00e-03 | Cont: 0.00355 | MomX: 0.01091 | MomY: 0.01582 | W_Min: 0.10 | W_Max: 10.00
-Epoch  2000 | Loss: 0.017016 | LR: 1.00e-03 | Cont: 0.00295 | MomX: 0.00550 | MomY: 0.00484 | W_Min: 0.10 | W_Max: 10.00
-Epoch  2500 | Loss: 0.013690 | LR: 1.00e-03 | Cont: 0.00220 | MomX: 0.00407 | MomY: 0.00258 | W_Min: 0.10 | W_Max: 10.00
-Epoch  3000 | Loss: 0.011642 | LR: 1.00e-03 | Cont: 0.00185 | MomX: 0.00367 | MomY: 0.00205 | W_Min: 0.10 | W_Max: 10.00
-Epoch  3500 | Loss: 0.006427 | LR: 1.00e-03 | Cont: 0.00136 | MomX: 0.00285 | MomY: 0.00141 | W_Min: 0.10 | W_Max: 10.00
-Epoch  4000 | Loss: 0.005371 | LR: 1.00e-03 | Cont: 0.00106 | MomX: 0.00232 | MomY: 0.00108 | W_Min: 0.10 | W_Max: 10.00
-Epoch  4500 | Loss: 0.069989 | LR: 1.00e-03 | Cont: 0.00342 | MomX: 0.02472 | MomY: 0.03589 | W_Min: 0.10 | W_Max: 10.00
-Epoch  5000 | Loss: 0.008834 | LR: 1.00e-03 | Cont: 0.00151 | MomX: 0.00314 | MomY: 0.00217 | W_Min: 0.10 | W_Max: 10.00
-Epoch  5500 | Loss: 0.004119 | LR: 1.00e-03 | Cont: 0.00067 | MomX: 0.00168 | MomY: 0.00079 | W_Min: 0.10 | W_Max: 10.00
-Epoch  6000 | Loss: 0.002728 | LR: 1.00e-03 | Cont: 0.00048 | MomX: 0.00120 | MomY: 0.00055 | W_Min: 0.10 | W_Max: 10.00
-Epoch  6500 | Loss: 0.002067 | LR: 1.00e-03 | Cont: 0.00038 | MomX: 0.00091 | MomY: 0.00044 | W_Min: 0.10 | W_Max: 10.00
-Epoch  7000 | Loss: 0.003282 | LR: 1.00e-03 | Cont: 0.00043 | MomX: 0.00087 | MomY: 0.00048 | W_Min: 0.10 | W_Max: 10.00
-Epoch  7500 | Loss: 0.001975 | LR: 1.00e-03 | Cont: 0.00030 | MomX: 0.00061 | MomY: 0.00031 | W_Min: 0.10 | W_Max: 10.00
-Epoch  8000 | Loss: 0.002632 | LR: 1.00e-03 | Cont: 0.00023 | MomX: 0.00053 | MomY: 0.00028 | W_Min: 0.10 | W_Max: 10.00
-Epoch  8500 | Loss: 0.001398 | LR: 1.00e-03 | Cont: 0.00025 | MomX: 0.00047 | MomY: 0.00025 | W_Min: 0.10 | W_Max: 10.00
-Epoch  9000 | Loss: 0.002349 | LR: 1.00e-03 | Cont: 0.00024 | MomX: 0.00047 | MomY: 0.00023 | W_Min: 0.10 | W_Max: 10.00
-Epoch  9500 | Loss: 0.000998 | LR: 1.00e-03 | Cont: 0.00020 | MomX: 0.00040 | MomY: 0.00021 | W_Min: 0.10 | W_Max: 10.00
-Epoch 10000 | Loss: 0.002331 | LR: 1.00e-03 | Cont: 0.00028 | MomX: 0.00042 | MomY: 0.00025 | W_Min: 0.10 | W_Max: 10.00
-Epoch 10500 | Loss: 0.000904 | LR: 1.00e-03 | Cont: 0.00018 | MomX: 0.00037 | MomY: 0.00019 | W_Min: 0.10 | W_Max: 10.00
-Epoch 11000 | Loss: 0.000854 | LR: 1.00e-03 | Cont: 0.00017 | MomX: 0.00035 | MomY: 0.00018 | W_Min: 0.10 | W_Max: 10.00
-Epoch 11500 | Loss: 0.000999 | LR: 1.00e-03 | Cont: 0.00017 | MomX: 0.00034 | MomY: 0.00017 | W_Min: 0.10 | W_Max: 10.00
-Epoch 12000 | Loss: 0.001178 | LR: 1.00e-03 | Cont: 0.00017 | MomX: 0.00034 | MomY: 0.00017 | W_Min: 0.10 | W_Max: 10.00
-Epoch 12500 | Loss: 0.000757 | LR: 1.00e-03 | Cont: 0.00015 | MomX: 0.00031 | MomY: 0.00014 | W_Min: 0.10 | W_Max: 10.00
-Epoch 13000 | Loss: 0.003441 | LR: 1.00e-03 | Cont: 0.00015 | MomX: 0.00035 | MomY: 0.00016 | W_Min: 0.10 | W_Max: 10.00
-Epoch 13500 | Loss: 0.006628 | LR: 1.00e-03 | Cont: 0.00035 | MomX: 0.00121 | MomY: 0.00054 | W_Min: 0.10 | W_Max: 10.00
-Epoch 14000 | Loss: 0.010412 | LR: 1.00e-03 | Cont: 0.00027 | MomX: 0.00044 | MomY: 0.00026 | W_Min: 0.10 | W_Max: 10.00
-Epoch 14500 | Loss: 0.001277 | LR: 1.00e-03 | Cont: 0.00014 | MomX: 0.00025 | MomY: 0.00010 | W_Min: 0.10 | W_Max: 10.00
-Epoch 15000 | Loss: 0.000514 | LR: 1.00e-03 | Cont: 0.00011 | MomX: 0.00022 | MomY: 0.00009 | W_Min: 0.10 | W_Max: 10.00
-Epoch 15500 | Loss: 0.004867 | LR: 1.00e-03 | Cont: 0.00013 | MomX: 0.00026 | MomY: 0.00013 | W_Min: 0.10 | W_Max: 10.00
-Epoch 16000 | Loss: 0.005285 | LR: 1.00e-03 | Cont: 0.00016 | MomX: 0.00027 | MomY: 0.00011 | W_Min: 0.10 | W_Max: 10.00
-Epoch 16500 | Loss: 0.003440 | LR: 1.00e-03 | Cont: 0.00014 | MomX: 0.00021 | MomY: 0.00012 | W_Min: 0.10 | W_Max: 10.00
-Epoch 17000 | Loss: 0.001231 | LR: 1.00e-03 | Cont: 0.00013 | MomX: 0.00023 | MomY: 0.00009 | W_Min: 0.10 | W_Max: 10.00
-Epoch 17500 | Loss: 0.003225 | LR: 1.00e-03 | Cont: 0.00013 | MomX: 0.00027 | MomY: 0.00011 | W_Min: 0.10 | W_Max: 10.00
-Epoch 18000 | Loss: 0.000453 | LR: 5.00e-04 | Cont: 0.00010 | MomX: 0.00018 | MomY: 0.00008 | W_Min: 0.10 | W_Max: 10.00
-Epoch 18500 | Loss: 0.000415 | LR: 5.00e-04 | Cont: 0.00009 | MomX: 0.00016 | MomY: 0.00008 | W_Min: 0.10 | W_Max: 10.00
-Epoch 19000 | Loss: 0.000375 | LR: 5.00e-04 | Cont: 0.00008 | MomX: 0.00015 | MomY: 0.00007 | W_Min: 0.10 | W_Max: 10.00
-Epoch 19500 | Loss: 0.000317 | LR: 5.00e-04 | Cont: 0.00007 | MomX: 0.00012 | MomY: 0.00006 | W_Min: 0.10 | W_Max: 10.00
-Epoch 20000 | Loss: 0.000374 | LR: 5.00e-04 | Cont: 0.00005 | MomX: 0.00009 | MomY: 0.00005 | W_Min: 0.10 | W_Max: 10.00
-
-Phase 2: L-BFGS...
-L-BFGS frozen weight snapshot: min=0.10 max=10.00 mean=1.00
-LBFGS closure evaluations: 103
-Training Complete! Final Loss: 0.000126 | Cont: 0.00002 | MomX: 0.00003 | MomY: 0.00002 | Wall: 0.00000 | WallP: 0.00000 | Inlet: 0.00000 | Outlet: 0.00000
-
-Training Viscous NACA 2412, Re=200 | sampling=full | domain=x[-2.0,5.0] y[-3.0,3.0]
-Loaded 634 exact ground-truth OpenFOAM points for pressure boundary condition.
-Phase 1: Adam...
-Epoch     0 | Loss: 24.195538 | LR: 1.00e-03 | Cont: 0.01167 | MomX: 0.02198 | MomY: 0.02230 | W_Min: 0.14 | W_Max: 3.29
-Epoch   500 | Loss: 0.266145 | LR: 1.00e-03 | Cont: 0.00893 | MomX: 0.13982 | MomY: 0.04037 | W_Min: 0.10 | W_Max: 10.00
-Epoch  1000 | Loss: 0.030755 | LR: 1.00e-03 | Cont: 0.00518 | MomX: 0.01008 | MomY: 0.01151 | W_Min: 0.10 | W_Max: 10.00
-Epoch  1500 | Loss: 0.029552 | LR: 1.00e-03 | Cont: 0.00287 | MomX: 0.00661 | MomY: 0.00876 | W_Min: 0.10 | W_Max: 10.00
-Epoch  2000 | Loss: 0.016057 | LR: 1.00e-03 | Cont: 0.00226 | MomX: 0.00597 | MomY: 0.00567 | W_Min: 0.10 | W_Max: 10.00
-Epoch  2500 | Loss: 0.011540 | LR: 1.00e-03 | Cont: 0.00172 | MomX: 0.00473 | MomY: 0.00301 | W_Min: 0.10 | W_Max: 10.00
-Epoch  3000 | Loss: 0.008980 | LR: 1.00e-03 | Cont: 0.00117 | MomX: 0.00269 | MomY: 0.00165 | W_Min: 0.10 | W_Max: 10.00
-Epoch  3500 | Loss: 0.005284 | LR: 1.00e-03 | Cont: 0.00099 | MomX: 0.00215 | MomY: 0.00103 | W_Min: 0.10 | W_Max: 10.00
-Epoch  4000 | Loss: 0.006566 | LR: 1.00e-03 | Cont: 0.00081 | MomX: 0.00172 | MomY: 0.00074 | W_Min: 0.10 | W_Max: 9.57
-Epoch  4500 | Loss: 0.003678 | LR: 1.00e-03 | Cont: 0.00065 | MomX: 0.00145 | MomY: 0.00059 | W_Min: 0.10 | W_Max: 9.26
-Epoch  5000 | Loss: 0.003723 | LR: 1.00e-03 | Cont: 0.00092 | MomX: 0.00151 | MomY: 0.00071 | W_Min: 0.10 | W_Max: 10.00
-Epoch  5500 | Loss: 0.002317 | LR: 1.00e-03 | Cont: 0.00049 | MomX: 0.00109 | MomY: 0.00045 | W_Min: 0.10 | W_Max: 9.58
-Epoch  6000 | Loss: 0.007662 | LR: 1.00e-03 | Cont: 0.00049 | MomX: 0.00101 | MomY: 0.00039 | W_Min: 0.10 | W_Max: 10.00
-Epoch  6500 | Loss: 0.001644 | LR: 1.00e-03 | Cont: 0.00036 | MomX: 0.00074 | MomY: 0.00031 | W_Min: 0.10 | W_Max: 9.79
-Epoch  7000 | Loss: 0.001502 | LR: 1.00e-03 | Cont: 0.00033 | MomX: 0.00065 | MomY: 0.00029 | W_Min: 0.10 | W_Max: 10.00
-Epoch  7500 | Loss: 0.001321 | LR: 1.00e-03 | Cont: 0.00030 | MomX: 0.00057 | MomY: 0.00026 | W_Min: 0.10 | W_Max: 10.00
-Epoch  8000 | Loss: 0.001143 | LR: 1.00e-03 | Cont: 0.00025 | MomX: 0.00049 | MomY: 0.00022 | W_Min: 0.10 | W_Max: 10.00
-Epoch  8500 | Loss: 0.001030 | LR: 1.00e-03 | Cont: 0.00022 | MomX: 0.00043 | MomY: 0.00020 | W_Min: 0.10 | W_Max: 10.00
-Epoch  9000 | Loss: 0.006725 | LR: 1.00e-03 | Cont: 0.00042 | MomX: 0.00044 | MomY: 0.00021 | W_Min: 0.10 | W_Max: 10.00
-Epoch  9500 | Loss: 0.000861 | LR: 1.00e-03 | Cont: 0.00018 | MomX: 0.00036 | MomY: 0.00017 | W_Min: 0.10 | W_Max: 10.00
-Epoch 10000 | Loss: 0.005070 | LR: 1.00e-03 | Cont: 0.00031 | MomX: 0.00065 | MomY: 0.00034 | W_Min: 0.10 | W_Max: 10.00
-Epoch 10500 | Loss: 0.000794 | LR: 1.00e-03 | Cont: 0.00016 | MomX: 0.00030 | MomY: 0.00014 | W_Min: 0.10 | W_Max: 10.00
-Epoch 11000 | Loss: 0.000722 | LR: 1.00e-03 | Cont: 0.00015 | MomX: 0.00029 | MomY: 0.00013 | W_Min: 0.10 | W_Max: 10.00
-Epoch 11500 | Loss: 0.000680 | LR: 1.00e-03 | Cont: 0.00014 | MomX: 0.00028 | MomY: 0.00011 | W_Min: 0.10 | W_Max: 10.00
-Epoch 12000 | Loss: 0.000603 | LR: 1.00e-03 | Cont: 0.00013 | MomX: 0.00026 | MomY: 0.00010 | W_Min: 0.10 | W_Max: 10.00
-Epoch 12500 | Loss: 0.000588 | LR: 1.00e-03 | Cont: 0.00012 | MomX: 0.00024 | MomY: 0.00009 | W_Min: 0.10 | W_Max: 10.00
-Epoch 13000 | Loss: 0.016779 | LR: 1.00e-03 | Cont: 0.00037 | MomX: 0.00035 | MomY: 0.00010 | W_Min: 0.10 | W_Max: 10.00
-Epoch 13500 | Loss: 0.000479 | LR: 1.00e-03 | Cont: 0.00011 | MomX: 0.00020 | MomY: 0.00007 | W_Min: 0.10 | W_Max: 10.00
-Epoch 14000 | Loss: 0.000419 | LR: 1.00e-03 | Cont: 0.00009 | MomX: 0.00017 | MomY: 0.00006 | W_Min: 0.10 | W_Max: 10.00
-Epoch 14500 | Loss: 0.000505 | LR: 1.00e-03 | Cont: 0.00009 | MomX: 0.00015 | MomY: 0.00006 | W_Min: 0.10 | W_Max: 10.00
-Epoch 15000 | Loss: 0.000379 | LR: 1.00e-03 | Cont: 0.00009 | MomX: 0.00015 | MomY: 0.00006 | W_Min: 0.10 | W_Max: 10.00
-Epoch 15500 | Loss: 0.000322 | LR: 1.00e-03 | Cont: 0.00007 | MomX: 0.00012 | MomY: 0.00006 | W_Min: 0.10 | W_Max: 10.00
-Epoch 16000 | Loss: 0.001745 | LR: 1.00e-03 | Cont: 0.00007 | MomX: 0.00013 | MomY: 0.00006 | W_Min: 0.10 | W_Max: 10.00
-Epoch 16500 | Loss: 0.000258 | LR: 1.00e-03 | Cont: 0.00006 | MomX: 0.00009 | MomY: 0.00005 | W_Min: 0.10 | W_Max: 10.00
-Epoch 17000 | Loss: 0.001373 | LR: 1.00e-03 | Cont: 0.00010 | MomX: 0.00018 | MomY: 0.00010 | W_Min: 0.10 | W_Max: 10.00
-Epoch 17500 | Loss: 0.000262 | LR: 1.00e-03 | Cont: 0.00006 | MomX: 0.00008 | MomY: 0.00004 | W_Min: 0.10 | W_Max: 10.00
-Epoch 18000 | Loss: 0.000173 | LR: 1.00e-03 | Cont: 0.00004 | MomX: 0.00006 | MomY: 0.00003 | W_Min: 0.10 | W_Max: 10.00
-Epoch 18500 | Loss: 0.000218 | LR: 1.00e-03 | Cont: 0.00004 | MomX: 0.00006 | MomY: 0.00003 | W_Min: 0.10 | W_Max: 10.00
-Epoch 19000 | Loss: 0.001323 | LR: 1.00e-03 | Cont: 0.00003 | MomX: 0.00005 | MomY: 0.00003 | W_Min: 0.10 | W_Max: 10.00
-Epoch 19500 | Loss: 0.000403 | LR: 1.00e-03 | Cont: 0.00003 | MomX: 0.00005 | MomY: 0.00003 | W_Min: 0.10 | W_Max: 10.00
-Epoch 20000 | Loss: 0.000178 | LR: 1.00e-03 | Cont: 0.00002 | MomX: 0.00003 | MomY: 0.00002 | W_Min: 0.10 | W_Max: 10.00
-
-Phase 2: L-BFGS...
-L-BFGS frozen weight snapshot: min=0.10 max=10.00 mean=1.00
-LBFGS closure evaluations: 102
-Training Complete! Final Loss: 0.000061 | Cont: 0.00001 | MomX: 0.00001 | MomY: 0.00001 | Wall: 0.00000 | WallP: 0.00000 | Inlet: 0.00000 | Outlet: 0.00000
-
-Training Viscous NACA 0012, Re=200 | sampling=limited | domain=x[-2.0,5.0] y[-3.0,3.0]
-Downsampled to 12 physical sensor locations.
+Training Viscous NACA 0012, Re=200 | sampling=rejection  | sensors=taps12clustered | domain=x[-2.0,5.0] y[-3.0,3.0]
 Loaded 12 exact ground-truth OpenFOAM points for pressure boundary condition.
 Phase 1: Adam...
-Epoch     0 | Loss: 23.479782 | LR: 1.00e-03 | Cont: 0.02941 | MomX: 0.03092 | MomY: 0.03235 | W_Min: 0.28 | W_Max: 2.36
-Epoch   500 | Loss: 0.120970 | LR: 1.00e-03 | Cont: 0.00901 | MomX: 0.04876 | MomY: 0.03143 | W_Min: 0.10 | W_Max: 10.00
-Epoch  1000 | Loss: 0.026477 | LR: 1.00e-03 | Cont: 0.00611 | MomX: 0.01127 | MomY: 0.00750 | W_Min: 0.10 | W_Max: 10.00
-Epoch  1500 | Loss: 0.016230 | LR: 1.00e-03 | Cont: 0.00417 | MomX: 0.00556 | MomY: 0.00367 | W_Min: 0.10 | W_Max: 10.00
-Epoch  2000 | Loss: 0.010526 | LR: 1.00e-03 | Cont: 0.00296 | MomX: 0.00424 | MomY: 0.00260 | W_Min: 0.10 | W_Max: 10.00
-Epoch  2500 | Loss: 0.009071 | LR: 1.00e-03 | Cont: 0.00209 | MomX: 0.00333 | MomY: 0.00184 | W_Min: 0.10 | W_Max: 10.00
-Epoch  3000 | Loss: 0.006776 | LR: 1.00e-03 | Cont: 0.00166 | MomX: 0.00277 | MomY: 0.00141 | W_Min: 0.10 | W_Max: 10.00
-Epoch  3500 | Loss: 0.005600 | LR: 1.00e-03 | Cont: 0.00139 | MomX: 0.00247 | MomY: 0.00113 | W_Min: 0.10 | W_Max: 10.00
-Epoch  4000 | Loss: 0.012766 | LR: 1.00e-03 | Cont: 0.00114 | MomX: 0.00240 | MomY: 0.00093 | W_Min: 0.10 | W_Max: 10.00
-Epoch  4500 | Loss: 0.016850 | LR: 1.00e-03 | Cont: 0.00249 | MomX: 0.00726 | MomY: 0.00455 | W_Min: 0.10 | W_Max: 10.00
-Epoch  5000 | Loss: 0.007900 | LR: 1.00e-03 | Cont: 0.00084 | MomX: 0.00190 | MomY: 0.00091 | W_Min: 0.10 | W_Max: 10.00
-Epoch  5500 | Loss: 0.002563 | LR: 1.00e-03 | Cont: 0.00050 | MomX: 0.00120 | MomY: 0.00053 | W_Min: 0.10 | W_Max: 10.00
-Epoch  6000 | Loss: 0.002383 | LR: 1.00e-03 | Cont: 0.00044 | MomX: 0.00093 | MomY: 0.00041 | W_Min: 0.10 | W_Max: 10.00
-Epoch  6500 | Loss: 0.002006 | LR: 1.00e-03 | Cont: 0.00038 | MomX: 0.00078 | MomY: 0.00034 | W_Min: 0.10 | W_Max: 10.00
-Epoch  7000 | Loss: 0.003524 | LR: 1.00e-03 | Cont: 0.00041 | MomX: 0.00076 | MomY: 0.00031 | W_Min: 0.10 | W_Max: 10.00
-Epoch  7500 | Loss: 0.014840 | LR: 1.00e-03 | Cont: 0.00044 | MomX: 0.00080 | MomY: 0.00033 | W_Min: 0.10 | W_Max: 10.00
-Epoch  8000 | Loss: 0.001351 | LR: 1.00e-03 | Cont: 0.00029 | MomX: 0.00054 | MomY: 0.00023 | W_Min: 0.10 | W_Max: 10.00
-Epoch  8500 | Loss: 0.013091 | LR: 1.00e-03 | Cont: 0.00024 | MomX: 0.00063 | MomY: 0.00023 | W_Min: 0.10 | W_Max: 10.00
-Epoch  9000 | Loss: 0.001398 | LR: 1.00e-03 | Cont: 0.00024 | MomX: 0.00047 | MomY: 0.00018 | W_Min: 0.10 | W_Max: 10.00
-Epoch  9500 | Loss: 0.003699 | LR: 1.00e-03 | Cont: 0.00022 | MomX: 0.00048 | MomY: 0.00017 | W_Min: 0.10 | W_Max: 10.00
-Epoch 10000 | Loss: 0.008139 | LR: 1.00e-03 | Cont: 0.00025 | MomX: 0.00056 | MomY: 0.00042 | W_Min: 0.10 | W_Max: 10.00
-Epoch 10500 | Loss: 0.000790 | LR: 1.00e-03 | Cont: 0.00019 | MomX: 0.00037 | MomY: 0.00013 | W_Min: 0.12 | W_Max: 10.00
-Epoch 11000 | Loss: 0.000717 | LR: 1.00e-03 | Cont: 0.00017 | MomX: 0.00034 | MomY: 0.00012 | W_Min: 0.10 | W_Max: 10.00
-Epoch 11500 | Loss: 0.000647 | LR: 1.00e-03 | Cont: 0.00017 | MomX: 0.00032 | MomY: 0.00011 | W_Min: 0.10 | W_Max: 10.00
-Epoch 12000 | Loss: 0.003620 | LR: 1.00e-03 | Cont: 0.00019 | MomX: 0.00040 | MomY: 0.00014 | W_Min: 0.10 | W_Max: 10.00
-Epoch 12500 | Loss: 0.002923 | LR: 1.00e-03 | Cont: 0.00024 | MomX: 0.00032 | MomY: 0.00011 | W_Min: 0.10 | W_Max: 10.00
-Epoch 13000 | Loss: 0.003376 | LR: 1.00e-03 | Cont: 0.00015 | MomX: 0.00034 | MomY: 0.00014 | W_Min: 0.10 | W_Max: 10.00
-Epoch 13500 | Loss: 0.000545 | LR: 1.00e-03 | Cont: 0.00014 | MomX: 0.00026 | MomY: 0.00009 | W_Min: 0.10 | W_Max: 10.00
-Epoch 14000 | Loss: 0.000468 | LR: 1.00e-03 | Cont: 0.00012 | MomX: 0.00023 | MomY: 0.00008 | W_Min: 0.10 | W_Max: 10.00
-Epoch 14500 | Loss: 0.000416 | LR: 1.00e-03 | Cont: 0.00011 | MomX: 0.00020 | MomY: 0.00007 | W_Min: 0.10 | W_Max: 10.00
-Epoch 15000 | Loss: 0.000527 | LR: 1.00e-03 | Cont: 0.00009 | MomX: 0.00017 | MomY: 0.00006 | W_Min: 0.10 | W_Max: 10.00
-Epoch 15500 | Loss: 0.000625 | LR: 1.00e-03 | Cont: 0.00009 | MomX: 0.00015 | MomY: 0.00006 | W_Min: 0.10 | W_Max: 10.00
-Epoch 16000 | Loss: 0.000402 | LR: 1.00e-03 | Cont: 0.00009 | MomX: 0.00013 | MomY: 0.00005 | W_Min: 0.10 | W_Max: 10.00
-Epoch 16500 | Loss: 0.000245 | LR: 1.00e-03 | Cont: 0.00007 | MomX: 0.00010 | MomY: 0.00005 | W_Min: 0.10 | W_Max: 10.00
-Epoch 17000 | Loss: 0.000331 | LR: 1.00e-03 | Cont: 0.00007 | MomX: 0.00010 | MomY: 0.00004 | W_Min: 0.10 | W_Max: 10.00
-Epoch 17500 | Loss: 0.001368 | LR: 1.00e-03 | Cont: 0.00008 | MomX: 0.00025 | MomY: 0.00006 | W_Min: 0.10 | W_Max: 10.00
-Epoch 18000 | Loss: 0.000398 | LR: 1.00e-03 | Cont: 0.00010 | MomX: 0.00018 | MomY: 0.00006 | W_Min: 0.10 | W_Max: 10.00
-Epoch 18500 | Loss: 0.001371 | LR: 1.00e-03 | Cont: 0.00019 | MomX: 0.00030 | MomY: 0.00013 | W_Min: 0.10 | W_Max: 10.00
-Epoch 19000 | Loss: 0.000202 | LR: 1.00e-03 | Cont: 0.00005 | MomX: 0.00007 | MomY: 0.00003 | W_Min: 0.10 | W_Max: 10.00
-Epoch 19500 | Loss: 0.000151 | LR: 1.00e-03 | Cont: 0.00004 | MomX: 0.00006 | MomY: 0.00003 | W_Min: 0.10 | W_Max: 10.00
-Epoch 20000 | Loss: 0.002019 | LR: 1.00e-03 | Cont: 0.00013 | MomX: 0.00024 | MomY: 0.00007 | W_Min: 0.10 | W_Max: 10.00
+Epoch     0 | Loss: 36.238514 | LR: 1.00e-03 | Cont: 0.01974 | MomX: 0.02286 | MomY: 0.05925 | WallP: 0.16710 (=2.3% of loss) | W_Min: 0.30 | W_Max: 1.84
+Epoch   500 | Loss: 0.279823 | LR: 1.00e-03 | Cont: 0.01050 | MomX: 0.08817 | MomY: 0.00973 | WallP: 0.03406 (=60.9% of loss) | W_Min: 0.30 | W_Max: 3.00
+Epoch  1000 | Loss: 0.101542 | LR: 1.00e-03 | Cont: 0.00553 | MomX: 0.06085 | MomY: 0.02235 | WallP: 0.00224 (=11.1% of loss) | W_Min: 0.30 | W_Max: 3.00
+Epoch  1500 | Loss: 0.023494 | LR: 1.00e-03 | Cont: 0.00381 | MomX: 0.00772 | MomY: 0.01005 | WallP: 0.00018 (=3.7% of loss) | W_Min: 0.30 | W_Max: 3.00
+Epoch  2000 | Loss: 0.010535 | LR: 1.00e-03 | Cont: 0.00298 | MomX: 0.00300 | MomY: 0.00252 | WallP: 0.00003 (=1.3% of loss) | W_Min: 0.30 | W_Max: 3.00
+Epoch  2500 | Loss: 0.039981 | LR: 1.00e-03 | Cont: 0.00205 | MomX: 0.01541 | MomY: 0.01550 | WallP: 0.00026 (=3.3% of loss) | W_Min: 0.30 | W_Max: 3.00
+Epoch  3000 | Loss: 0.018625 | LR: 1.00e-03 | Cont: 0.00150 | MomX: 0.01106 | MomY: 0.00464 | WallP: 0.00020 (=5.3% of loss) | W_Min: 0.30 | W_Max: 3.00
+Epoch  3500 | Loss: 0.008082 | LR: 1.00e-03 | Cont: 0.00110 | MomX: 0.00475 | MomY: 0.00133 | WallP: 0.00012 (=7.3% of loss) | W_Min: 0.30 | W_Max: 3.00
+Epoch  4000 | Loss: 0.004002 | LR: 1.00e-03 | Cont: 0.00088 | MomX: 0.00189 | MomY: 0.00067 | WallP: 0.00007 (=9.0% of loss) | W_Min: 0.30 | W_Max: 3.00
+Epoch  4500 | Loss: 0.003415 | LR: 1.00e-03 | Cont: 0.00071 | MomX: 0.00147 | MomY: 0.00049 | WallP: 0.00006 (=8.5% of loss) | W_Min: 0.30 | W_Max: 3.00
+Epoch  5000 | Loss: 0.002517 | LR: 1.00e-03 | Cont: 0.00055 | MomX: 0.00120 | MomY: 0.00038 | WallP: 0.00005 (=10.0% of loss) | W_Min: 0.30 | W_Max: 3.00
+Epoch  5500 | Loss: 0.007049 | LR: 1.00e-03 | Cont: 0.00048 | MomX: 0.00100 | MomY: 0.00030 | WallP: 0.00005 (=3.4% of loss) | W_Min: 0.30 | W_Max: 3.00
+Epoch  6000 | Loss: 0.001786 | LR: 1.00e-03 | Cont: 0.00037 | MomX: 0.00081 | MomY: 0.00024 | WallP: 0.00004 (=11.0% of loss) | W_Min: 0.30 | W_Max: 3.00
+Epoch  6500 | Loss: 0.002630 | LR: 1.00e-03 | Cont: 0.00031 | MomX: 0.00067 | MomY: 0.00020 | WallP: 0.00003 (=5.8% of loss) | W_Min: 0.30 | W_Max: 3.00
+Epoch  7000 | Loss: 0.001150 | LR: 1.00e-03 | Cont: 0.00026 | MomX: 0.00054 | MomY: 0.00016 | WallP: 0.00002 (=7.9% of loss) | W_Min: 0.30 | W_Max: 3.00
+Epoch  7500 | Loss: 0.001937 | LR: 1.00e-03 | Cont: 0.00023 | MomX: 0.00046 | MomY: 0.00015 | WallP: 0.00002 (=4.7% of loss) | W_Min: 0.30 | W_Max: 3.00
+Epoch  8000 | Loss: 0.000775 | LR: 1.00e-03 | Cont: 0.00019 | MomX: 0.00040 | MomY: 0.00012 | WallP: 0.00000 (=1.9% of loss) | W_Min: 0.30 | W_Max: 3.00
+Epoch  8500 | Loss: 0.000694 | LR: 1.00e-03 | Cont: 0.00017 | MomX: 0.00035 | MomY: 0.00010 | WallP: 0.00000 (=0.8% of loss) | W_Min: 0.30 | W_Max: 3.00
+Epoch  9000 | Loss: 0.002976 | LR: 1.00e-03 | Cont: 0.00016 | MomX: 0.00033 | MomY: 0.00009 | WallP: 0.00000 (=0.2% of loss) | W_Min: 0.30 | W_Max: 3.00
+Epoch  9500 | Loss: 0.000714 | LR: 1.00e-03 | Cont: 0.00014 | MomX: 0.00030 | MomY: 0.00008 | WallP: 0.00001 (=3.7% of loss) | W_Min: 0.30 | W_Max: 3.00
+Epoch 10000 | Loss: 0.000575 | LR: 1.00e-03 | Cont: 0.00012 | MomX: 0.00027 | MomY: 0.00007 | WallP: 0.00000 (=0.4% of loss) | W_Min: 0.30 | W_Max: 3.00
+Epoch 10500 | Loss: 0.001378 | LR: 1.00e-03 | Cont: 0.00011 | MomX: 0.00028 | MomY: 0.00009 | WallP: 0.00001 (=4.3% of loss) | W_Min: 0.30 | W_Max: 3.00
+Epoch 11000 | Loss: 0.000557 | LR: 1.00e-03 | Cont: 0.00011 | MomX: 0.00024 | MomY: 0.00006 | WallP: 0.00000 (=0.3% of loss) | W_Min: 0.30 | W_Max: 3.00
+Epoch 11500 | Loss: 0.000864 | LR: 1.00e-03 | Cont: 0.00009 | MomX: 0.00023 | MomY: 0.00006 | WallP: 0.00000 (=1.3% of loss) | W_Min: 0.30 | W_Max: 3.00
+Epoch 12000 | Loss: 0.001648 | LR: 1.00e-03 | Cont: 0.00009 | MomX: 0.00023 | MomY: 0.00006 | WallP: 0.00000 (=0.3% of loss) | W_Min: 0.30 | W_Max: 3.00
+Epoch 12500 | Loss: 0.004915 | LR: 1.00e-03 | Cont: 0.00010 | MomX: 0.00023 | MomY: 0.00008 | WallP: 0.00005 (=5.5% of loss) | W_Min: 0.30 | W_Max: 3.00
+Epoch 13000 | Loss: 0.000955 | LR: 1.00e-03 | Cont: 0.00008 | MomX: 0.00019 | MomY: 0.00005 | WallP: 0.00000 (=0.7% of loss) | W_Min: 0.30 | W_Max: 3.00
+Epoch 13500 | Loss: 0.001901 | LR: 1.00e-03 | Cont: 0.00008 | MomX: 0.00022 | MomY: 0.00005 | WallP: 0.00003 (=6.7% of loss) | W_Min: 0.30 | W_Max: 3.00
+Epoch 14000 | Loss: 0.000447 | LR: 1.00e-03 | Cont: 0.00007 | MomX: 0.00018 | MomY: 0.00004 | WallP: 0.00000 (=1.0% of loss) | W_Min: 0.30 | W_Max: 3.00
+Epoch 14500 | Loss: 0.001464 | LR: 1.00e-03 | Cont: 0.00007 | MomX: 0.00019 | MomY: 0.00004 | WallP: 0.00002 (=5.7% of loss) | W_Min: 0.30 | W_Max: 3.00
+Epoch 15000 | Loss: 0.000880 | LR: 1.00e-03 | Cont: 0.00007 | MomX: 0.00018 | MomY: 0.00005 | WallP: 0.00000 (=2.4% of loss) | W_Min: 0.30 | W_Max: 3.00
+Epoch 15500 | Loss: 0.001552 | LR: 1.00e-03 | Cont: 0.00006 | MomX: 0.00016 | MomY: 0.00005 | WallP: 0.00002 (=5.4% of loss) | W_Min: 0.30 | W_Max: 3.00
+Epoch 16000 | Loss: 0.000544 | LR: 1.00e-03 | Cont: 0.00005 | MomX: 0.00014 | MomY: 0.00003 | WallP: 0.00000 (=3.1% of loss) | W_Min: 0.30 | W_Max: 3.00
+Epoch 16500 | Loss: 0.000365 | LR: 1.00e-03 | Cont: 0.00005 | MomX: 0.00012 | MomY: 0.00003 | WallP: 0.00000 (=1.7% of loss) | W_Min: 0.30 | W_Max: 3.00
+Epoch 17000 | Loss: 0.000265 | LR: 1.00e-03 | Cont: 0.00005 | MomX: 0.00012 | MomY: 0.00003 | WallP: 0.00000 (=1.0% of loss) | W_Min: 0.30 | W_Max: 3.00
+Epoch 17500 | Loss: 0.001151 | LR: 1.00e-03 | Cont: 0.00005 | MomX: 0.00014 | MomY: 0.00004 | WallP: 0.00000 (=1.1% of loss) | W_Min: 0.30 | W_Max: 3.00
+Epoch 18000 | Loss: 0.000732 | LR: 1.00e-03 | Cont: 0.00004 | MomX: 0.00012 | MomY: 0.00006 | WallP: 0.00000 (=0.9% of loss) | W_Min: 0.30 | W_Max: 3.00
+Epoch 18500 | Loss: 0.000908 | LR: 1.00e-03 | Cont: 0.00005 | MomX: 0.00012 | MomY: 0.00004 | WallP: 0.00001 (=6.0% of loss) | W_Min: 0.30 | W_Max: 3.00
+Epoch 19000 | Loss: 0.002794 | LR: 1.00e-03 | Cont: 0.00004 | MomX: 0.00008 | MomY: 0.00004 | WallP: 0.00002 (=3.2% of loss) | W_Min: 0.30 | W_Max: 3.00
+Epoch 19500 | Loss: 0.000397 | LR: 1.00e-03 | Cont: 0.00002 | MomX: 0.00006 | MomY: 0.00003 | WallP: 0.00000 (=0.4% of loss) | W_Min: 0.30 | W_Max: 3.00
+Epoch 20000 | Loss: 0.002472 | LR: 1.00e-03 | Cont: 0.00003 | MomX: 0.00007 | MomY: 0.00004 | WallP: 0.00000 (=0.9% of loss) | W_Min: 0.30 | W_Max: 3.00
 
 Phase 2: L-BFGS...
-L-BFGS frozen weight snapshot: min=0.10 max=10.00 mean=0.99
+L-BFGS frozen weight snapshot: min=0.30 max=3.00 mean=0.95
 LBFGS closure evaluations: 102
-Training Complete! Final Loss: 0.000078 | Cont: 0.00002 | MomX: 0.00003 | MomY: 0.00001 | Wall: 0.00000 | WallP: 0.00000 | Inlet: 0.00000 | Outlet: 0.00000
+Training Complete! Final Loss: 0.000068 | Cont: 0.00001 | MomX: 0.00002 | MomY: 0.00001 | Wall: 0.00000 | WallP: 0.00000 | Inlet: 0.00000 | Outlet: 0.00000

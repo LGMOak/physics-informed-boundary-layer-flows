@@ -158,27 +158,64 @@ def load_wall_pressure_values(vtk_path, n_sensors=None):
     src_pts = mesh.points[:, :2]
     p_vals = np.asarray(mesh.point_data['p']).reshape(-1, 1)
 
+    # sort by angle to ensure a clean sequential walk
+    theta = np.arctan2(src_pts[:, 1], 0.5 - src_pts[:, 0])
+    order = np.argsort(theta)
+    src_pts = src_pts[order]
+    p_vals = p_vals[order]
+
+    # 2. downsample if a specific number of sensors is requested
     if n_sensors is not None:
-        # Sort by angle to ensure sensors are distributed around the whole airfoil
-        theta = np.arctan2(src_pts[:, 1], 0.5 - src_pts[:, 0])
-        order = np.argsort(theta)
-        src_pts = src_pts[order]
-        p_vals = p_vals[order]
+        # Split into upper and lower surfaces
+        top_mask = src_pts[:, 1] >= -1e-5
+        bot_mask = src_pts[:, 1] < -1e-5
 
-        # Pick uniformly spaced indices
-        idx = np.linspace(0, len(p_vals) - 1, n_sensors, dtype=int)
-        src_pts = src_pts[idx]
-        p_vals = p_vals[idx]
-        print(f"Downsampled to {n_sensors} physical sensor locations.")
+        top_pts, top_p = src_pts[top_mask], p_vals[top_mask]
+        bot_pts, bot_p = src_pts[bot_mask], p_vals[bot_mask]
 
-    # Convert directly to device tensors
-    x_cfd = torch.tensor(src_pts[:, 0:1], dtype=torch.float32, requires_grad=True).to(device)
-    y_cfd = torch.tensor(src_pts[:, 1:2], dtype=torch.float32, requires_grad=True).to(device)
-    p_cfd = torch.tensor(p_vals, dtype=torch.float32).to(device)
+        # Divide sensors evenly between top and bottom
+        n_top = n_sensors // 2
+        n_bot = n_sensors - n_top
 
-    print(f"Loaded {len(p_vals)} exact ground-truth OpenFOAM points for pressure boundary condition.")
+        # Create ideal Cosine-spaced X coordinates (clusters at x=0 and x=1)
+        beta_top = np.linspace(0, np.pi, n_top)
+        ideal_x_top = 0.5 * (1 - np.cos(beta_top))
 
-    return x_cfd, y_cfd, p_cfd
+        beta_bot = np.linspace(0, np.pi, n_bot)
+        ideal_x_bot = 0.5 * (1 - np.cos(beta_bot))
+
+        # Find the closest actual OpenFOAM points to these ideal X coordinates
+        chosen_pts = []
+        chosen_p = []
+
+        for x_target in ideal_x_top:
+            idx = np.argmin(np.abs(top_pts[:, 0] - x_target))
+            chosen_pts.append(top_pts[idx])
+            chosen_p.append(top_p[idx])
+
+        for x_target in ideal_x_bot:
+            idx = np.argmin(np.abs(bot_pts[:, 0] - x_target))
+            chosen_pts.append(bot_pts[idx])
+            chosen_p.append(bot_p[idx])
+
+        # Convert lists to arrays first
+        chosen_pts = np.array(chosen_pts)
+        chosen_p = np.array(chosen_p)
+
+        # Filter out any duplicate coordinates
+        unique_pts, unique_indices = np.unique(chosen_pts, axis=0, return_index=True)
+
+        src_pts = unique_pts
+        p_vals = chosen_p[unique_indices]
+
+        # Convert directly to device tensors
+        x_cfd = torch.tensor(src_pts[:, 0:1], dtype=torch.float32, requires_grad=True).to(device)
+        y_cfd = torch.tensor(src_pts[:, 1:2], dtype=torch.float32, requires_grad=True).to(device)
+        p_cfd = torch.tensor(p_vals, dtype=torch.float32).to(device)
+
+        print(f"Loaded {len(p_vals)} exact ground-truth OpenFOAM points for pressure boundary condition.")
+
+        return x_cfd, y_cfd, p_cfd
 
 
 class ViscousPINN(nn.Module):
@@ -354,11 +391,10 @@ def sample_points(model, x_coloc, y_coloc, airfoil_poly, n_add=500, n_candidate_
     return x_new, y_new
 
 
-
-def train(m=0.0, p=0.0, t=0.12, Re=200.0, sensors=None, use_rejection=USE_REJECTION_SAMPLING):
+def train(m=0.0, p=0.0, t=0.12, Re=200.0, sensors=None, use_rejection=USE_REJECTION_SAMPLING, sensor_label=None):
     c = 1.0
     sampling_tag = "rejection" if use_rejection else "uniform"
-    sensor_tag = "full" if sensors is None else f"taps{sensors}"
+    sensor_tag = "full" if sensors is None else (sensor_label if sensor_label else f"taps{sensors}")
     tag = f"{int(m * 100)}{int(p * 10)}{int(t * 100):02d}"
     run_tag = f"{tag}_Re{int(Re)}_{sampling_tag}_weights_{sensor_tag}"
     print(f"\nTraining Viscous NACA {tag}, Re={Re:.0f} | sampling={sampling_tag}  | "
@@ -386,7 +422,7 @@ def train(m=0.0, p=0.0, t=0.12, Re=200.0, sensors=None, use_rejection=USE_REJECT
     for epoch in range(epochs + 1):
         optimiser.zero_grad()
         loss, terms = compute_loss(model, x_coloc, y_coloc, x_in, y_in, x_ceil, y_ceil, x_floor, y_floor, x_out,
-                                    y_out, x_bnd, y_bnd, p_wall_target=p_wall_target, return_terms=True,
+                                   y_out, x_bnd, y_bnd, p_wall_target=p_wall_target, return_terms=True,
                                    use_dynamic_weights=True)
         loss.backward()
         optimiser.step()
@@ -442,18 +478,19 @@ def train(m=0.0, p=0.0, t=0.12, Re=200.0, sensors=None, use_rejection=USE_REJECT
 
     np.save(f'data/weight_history_{run_tag}.npy', np.array(weight_history))
 
-
 if __name__ == "__main__":
     # Uniform + Weights
-    train(m=0.0, p=0.0, t=0.12, Re=200.0, use_rejection=False)
+    # train(m=0.0, p=0.0, t=0.12, Re=200.0, use_rejection=False)
 
     # Rejection Sampling
-    train(m=0.0, p=0.0, t=0.12, Re=200.0, use_rejection=True)
+    # train(m=0.0, p=0.0, t=0.12, Re=200.0, use_rejection=True)
 
     # Limited Uniform
-    train(m=0.0, p=0.0, t=0.12, Re=200.0, use_rejection=False, sensors=12)
+    # train(m=0.0, p=0.0, t=0.12, Re=200.0, use_rejection=False, sensors=12)
 
     # Limited Rejection
-    train(m=0.0, p=0.0, t=0.12, Re=200.0, use_rejection=True, sensors=12)
+    # train(m=0.0, p=0.0, t=0.12, Re=200.0, use_rejection=True, sensors=12)
+
+    train(m=0.0, p=0.0, t=0.12, Re=200.0, use_rejection=True, sensors=12, sensor_label="taps12clustered")
 
     # train(m=0.02, p=0.4, t=0.12, Re=200.0)
