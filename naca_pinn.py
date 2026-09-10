@@ -186,7 +186,7 @@ def load_wall_pressure_values(vtk_path, n_sensors=None, sensor_method='cosine'):
             beta_top = np.linspace(0, np.pi, n_top + 1)[1:]
             ideal_x_top = 0.5 * (1 - np.cos(beta_top))
 
-            beta_bot = np.linspace(0, np.pi, n_bot + 1)[1:]
+            beta_bot = np.linspace(0, np.pi, n_bot + 1)[:-1]
             ideal_x_bot = 0.5 * (1 - np.cos(beta_bot))
 
             # Find the closest OpenFOAM points to these ideal X coordinates
