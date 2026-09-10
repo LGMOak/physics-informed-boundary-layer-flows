@@ -15,7 +15,8 @@ print(f"Training on: {device}")
 
 Re = 200.0
 m, p, t = 0.0, 0.0, 0.12
-WALL_P_WEIGHT = 10.0
+WALL_P_WEIGHT = 5.0
+RESIDUAL_WEIGHT_MIN, RESIDUAL_WEIGHT_MAX = 0.3, 3.0
 
 VTK_FILES = {
     -6.0: "data/openFOAM_Re_200_alpha_-6.vtk",
@@ -168,7 +169,7 @@ def tensor_product(spatial_x, spatial_y, param_array):
     return p_flat, x_flat, y_flat
 
 
-def load_wall_pressure_data(alpha_dict):
+def load_wall_pressure_data(alpha_dict, n_sensors=None, tap_method='cosine'):
     cfd_targets = {}
 
     for alpha_deg, vtk_path in alpha_dict.items():
@@ -184,9 +185,47 @@ def load_wall_pressure_data(alpha_dict):
 
         # Filter blunt TE base / numerical spikes
         clean_mask = (pts[:, 0] < 0.99)
-        x_clean = pts[clean_mask, 0:1]
-        y_clean = pts[clean_mask, 1:2]
-        p_clean = p_vals[clean_mask]
+        src_pts = pts[clean_mask]
+        p_vals = p_vals[clean_mask]
+
+        if n_sensors is not None:
+            theta = np.arctan2(src_pts[:, 1], 0.5 - src_pts[:, 0])
+            order = np.argsort(theta)
+            src_pts, p_vals = src_pts[order], p_vals[order]
+
+            if tap_method == 'linear':
+                idx = np.linspace(0, len(p_vals) - 1, n_sensors, dtype=int)
+                src_pts, p_vals = src_pts[idx], p_vals[idx]
+
+            elif tap_method == 'cosine':
+                top_mask = src_pts[:, 1] >= -1e-5
+                bot_mask = src_pts[:, 1] < -1e-5
+                top_pts, top_p = src_pts[top_mask], p_vals[top_mask]
+                bot_pts, bot_p = src_pts[bot_mask], p_vals[bot_mask]
+
+                n_top = n_sensors // 2
+                n_bot = n_sensors - n_top
+
+                beta_top = np.linspace(0, np.pi, n_top + 1)[1:]
+                ideal_x_top = 0.5 * (1 - np.cos(beta_top))
+                beta_bot = np.linspace(0, np.pi, n_bot + 1)[1:]
+                ideal_x_bot = 0.5 * (1 - np.cos(beta_bot))
+
+                chosen_pts, chosen_p = [], []
+                for x_target in ideal_x_top:
+                    idx = np.argmin(np.abs(top_pts[:, 0] - x_target))
+                    chosen_pts.append(top_pts[idx]); chosen_p.append(top_p[idx])
+                for x_target in ideal_x_bot:
+                    idx = np.argmin(np.abs(bot_pts[:, 0] - x_target))
+                    chosen_pts.append(bot_pts[idx]); chosen_p.append(bot_p[idx])
+
+                chosen_pts, chosen_p = np.array(chosen_pts), np.array(chosen_p)
+                unique_pts, unique_idx = np.unique(chosen_pts, axis=0, return_index=True)
+                src_pts, p_vals = unique_pts, chosen_p[unique_idx]
+            else:
+                raise ValueError(f"Unknown tap_method '{tap_method}', expected 'linear' or 'cosine'")
+
+        x_clean, y_clean, p_clean = src_pts[:, 0:1], src_pts[:, 1:2], p_vals
 
         a_rad = np.deg2rad(alpha_deg)
         a_tensor = torch.full((len(x_clean), 1), a_rad, dtype=torch.float32).to(device)
@@ -306,7 +345,7 @@ def compute_loss(model, aoa_coloc, x_coloc, y_coloc,
     with torch.no_grad():
         r_mag = torch.sqrt(res_cont.detach() ** 2 + res_mom_x.detach() ** 2 + res_mom_y.detach() ** 2 + 1e-8)
         w_raw = r_mag / (torch.mean(r_mag) + 1e-8)
-        coloc_weights = torch.clamp(w_raw, min=0.1, max=10.0)
+        coloc_weights = torch.clamp(w_raw, min=RESIDUAL_WEIGHT_MIN, max=RESIDUAL_WEIGHT_MAX)
 
     loss_cont = F.huber_loss(res_cont, torch.zeros_like(res_cont), delta=1.0, reduction='none')
     loss_mom_x = F.huber_loss(res_mom_x, torch.zeros_like(res_mom_x), delta=1.0, reduction='none')
@@ -340,11 +379,11 @@ def compute_loss(model, aoa_coloc, x_coloc, y_coloc,
         loss_data = loss_data / len(cfd_targets)
 
     loss_bc = loss_wall + loss_inlet + loss_horizon + loss_out
+    total_loss = loss_pde + (5.0 * loss_bc) + (WALL_P_WEIGHT * loss_data)
 
-    # BALANCED WEIGHTS: Wall pressure set to 10.0 to match BC scale
-    total_loss = loss_pde + (10.0 * loss_bc) + (10.0 * loss_data)
-
-    terms = {"PDE": loss_pde.item(), "Wall": loss_wall.item(), "Data": loss_data.item()}
+    wallp_frac = (WALL_P_WEIGHT * loss_data.item()) / max(total_loss.item(), 1e-12)
+    terms = {"PDE": loss_pde.item(), "Wall": loss_wall.item(), "Data": loss_data.item(),
+             "DataFrac": wallp_frac}
     return total_loss, terms
 
 def train(m=0.0, p=0.0, t=0.12, Re=200.0, alpha_min_deg=-6.0, alpha_max_deg=6.0):
@@ -374,18 +413,13 @@ def train(m=0.0, p=0.0, t=0.12, Re=200.0, alpha_min_deg=-6.0, alpha_max_deg=6.0)
     slip_loader = create_loader(x_slip, y_slip, batch_size=5000)
     out_loader = create_loader(x_out, y_out, batch_size=5000)
 
-    bnd_iter = itertools.cycle(bnd_loader)
-    inlet_iter = itertools.cycle(inlet_loader)
-    slip_iter = itertools.cycle(slip_loader)
-    out_iter = itertools.cycle(out_loader)
-
     model = ViscousOperator(alpha_min_deg=alpha_min_deg, alpha_max_deg=alpha_max_deg, Re=Re).to(device)
     optimiser = torch.optim.Adam(model.parameters(), lr=1e-3)
     epochs = 500
 
     scheduler = torch.optim.lr_scheduler.CosineAnnealingLR(optimiser, T_max=epochs, eta_min=1e-6)
     loss_history = []
-    term_history = {'PDE': [], 'Wall': [], 'Data': []}
+    term_history = {'PDE': [], 'Wall': [], 'Data': [], 'DataFrac': []}
 
     for epoch in range(epochs):
         bnd_iter = itertools.cycle(bnd_loader)
@@ -394,7 +428,7 @@ def train(m=0.0, p=0.0, t=0.12, Re=200.0, alpha_min_deg=-6.0, alpha_max_deg=6.0)
         out_iter = itertools.cycle(out_loader)
 
         epoch_loss = 0.0
-        epoch_terms = {'PDE': 0.0, 'Wall': 0.0, 'Data': 0.0}
+        epoch_terms = {'PDE': 0.0, 'Wall': 0.0, 'Data': 0.0, 'DataFrac': 0.0}
 
         for a_c, x_c, y_c in coloc_loader:
             a_b, x_b, y_b = next(bnd_iter)
@@ -430,7 +464,8 @@ def train(m=0.0, p=0.0, t=0.12, Re=200.0, alpha_min_deg=-6.0, alpha_max_deg=6.0)
             current_lr = optimiser.param_groups[0]['lr']
             avg_loss = epoch_loss / n_batches
             print(f"Epoch {epoch:4d} | Avg Loss: {avg_loss:.6f} | LR: {current_lr:.2e} | "
-                  f"PDE: {terms['PDE']:.5f} | Data: {terms['Data']:.5f}")
+                  f"PDE: {terms['PDE']:.5f} | Data: {terms['Data']:.5f} "
+                  f"(={terms['DataFrac']*100:.1f}% of loss)")
 
     os.makedirs('data', exist_ok=True)
     torch.save(model.state_dict(), f'data/operator_minibatch_{tag}.pth')
