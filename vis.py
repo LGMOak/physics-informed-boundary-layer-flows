@@ -147,7 +147,7 @@ def plot_sensor_placement(vtk_path, n_sensors, m=0.0, p=0.0, t=0.12, label=None,
     xb_plot = np.append(xb.cpu().numpy().flatten(), xb.cpu().numpy().flatten()[0])
     yb_plot = np.append(yb.cpu().numpy().flatten(), yb.cpu().numpy().flatten()[0])
 
-    x_cfd, y_cfd, _ = load_wall_pressure_values(vtk_path, n_sensors=n_sensors, tap_method=tap_method)
+    x_cfd, y_cfd, _ = load_wall_pressure_values(vtk_path, n_sensors=n_sensors, sensor_method=tap_method)
     x_sensors = x_cfd.detach().cpu().numpy()
     y_sensors = y_cfd.detach().cpu().numpy()
 
@@ -186,7 +186,7 @@ def plot_sensor_placement_grid(vtk_path, configs, m=0.0, p=0.0, t=0.12):
 
     for ax, (label, n_sensors, tap_method) in zip(axes, configs):
         x_cfd, y_cfd, _ = load_wall_pressure_values(
-            vtk_path, n_sensors=n_sensors, tap_method=tap_method or 'cosine'
+            vtk_path, n_sensors=n_sensors, sensor_method=tap_method or 'cosine'
         )
         x_sensors = x_cfd.detach().cpu().numpy()
         y_sensors = y_cfd.detach().cpu().numpy()
@@ -195,7 +195,7 @@ def plot_sensor_placement_grid(vtk_path, configs, m=0.0, p=0.0, t=0.12):
         ax.scatter(x_sensors, y_sensors, color='red', s=50, zorder=5)
         ax.set_title(f"{label}\n(n={len(x_sensors)})", fontsize=11)
         ax.set_xlabel("x/c")
-        ax.axis('equal')
+        # ax.axis('equal')
         ax.grid(True, alpha=0.3)
 
     axes[0].set_ylabel("y")
@@ -322,6 +322,12 @@ def compare_all_methods(vtk_path, surface_vtk_path, m=0.0, p=0.0, t=0.12, Re=200
 if __name__ == "__main__":
     VTK_FILE = "data/openFOAM_2487.vtk"
     SURFACE_VTK = "data/airfoil_2487.vtk"
+
+    x_lin, y_lin, _ = load_wall_pressure_values(SURFACE_VTK, n_sensors=12, sensor_method='linear')
+    x_cos, y_cos, _ = load_wall_pressure_values(SURFACE_VTK, n_sensors=12, sensor_method='cosine')
+
+    print("linear x/c: ", sorted(x_lin.detach().cpu().numpy().flatten()))
+    print("cosine x/c: ", sorted(x_cos.detach().cpu().numpy().flatten()))
 
     # Side-by-side sanity-check of all three tap layouts before/after training
     plot_sensor_placement_grid(
