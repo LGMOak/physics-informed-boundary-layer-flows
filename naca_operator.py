@@ -19,9 +19,9 @@ WALL_P_WEIGHT = 5.0
 RESIDUAL_WEIGHT_MIN, RESIDUAL_WEIGHT_MAX = 0.3, 3.0
 
 VTK_FILES = {
-    -6.0: "data/openFOAM_Re_200_alpha_-6.vtk",
-     0.0: "data/openFOAM_Re_200_alpha_0.vtk",
-     6.0: "data/openFOAM_Re_200_alpha_6.vtk"
+    -6.0: "data/airfoil_Re_200_alpha_-6.vtk",
+     0.0: "data/airfoil_Re_200_alpha_0.vtk",
+     6.0: "data/airfoil_Re_200_alpha_6.vtk"
 }
 
 def naca_camber_thickness(x, m, p, t):
@@ -208,7 +208,7 @@ def load_wall_pressure_data(alpha_dict, n_sensors=None, tap_method='cosine'):
 
                 beta_top = np.linspace(0, np.pi, n_top + 1)[1:]
                 ideal_x_top = 0.5 * (1 - np.cos(beta_top))
-                beta_bot = np.linspace(0, np.pi, n_bot + 1)[1:]
+                beta_bot = np.linspace(0, np.pi, n_bot + 1)[:-1]
                 ideal_x_bot = 0.5 * (1 - np.cos(beta_bot))
 
                 chosen_pts, chosen_p = [], []
@@ -379,11 +379,9 @@ def compute_loss(model, aoa_coloc, x_coloc, y_coloc,
         loss_data = loss_data / len(cfd_targets)
 
     loss_bc = loss_wall + loss_inlet + loss_horizon + loss_out
-    total_loss = loss_pde + (5.0 * loss_bc) + (WALL_P_WEIGHT * loss_data)
+    total_loss = loss_pde + (10.0 * loss_bc) + (WALL_P_WEIGHT * loss_data)
 
-    wallp_frac = (WALL_P_WEIGHT * loss_data.item()) / max(total_loss.item(), 1e-12)
-    terms = {"PDE": loss_pde.item(), "Wall": loss_wall.item(), "Data": loss_data.item(),
-             "DataFrac": wallp_frac}
+    terms = {"PDE": loss_pde.item(), "Wall": loss_wall.item(), "Data": loss_data.item()}
     return total_loss, terms
 
 def train(m=0.0, p=0.0, t=0.12, Re=200.0, alpha_min_deg=-6.0, alpha_max_deg=6.0):
@@ -419,7 +417,7 @@ def train(m=0.0, p=0.0, t=0.12, Re=200.0, alpha_min_deg=-6.0, alpha_max_deg=6.0)
 
     scheduler = torch.optim.lr_scheduler.CosineAnnealingLR(optimiser, T_max=epochs, eta_min=1e-6)
     loss_history = []
-    term_history = {'PDE': [], 'Wall': [], 'Data': [], 'DataFrac': []}
+    term_history = {'PDE': [], 'Wall': [], 'Data': []}
 
     for epoch in range(epochs):
         bnd_iter = itertools.cycle(bnd_loader)
@@ -428,7 +426,7 @@ def train(m=0.0, p=0.0, t=0.12, Re=200.0, alpha_min_deg=-6.0, alpha_max_deg=6.0)
         out_iter = itertools.cycle(out_loader)
 
         epoch_loss = 0.0
-        epoch_terms = {'PDE': 0.0, 'Wall': 0.0, 'Data': 0.0, 'DataFrac': 0.0}
+        epoch_terms = {'PDE': 0.0, 'Wall': 0.0, 'Data': 0.0}
 
         for a_c, x_c, y_c in coloc_loader:
             a_b, x_b, y_b = next(bnd_iter)
@@ -464,8 +462,7 @@ def train(m=0.0, p=0.0, t=0.12, Re=200.0, alpha_min_deg=-6.0, alpha_max_deg=6.0)
             current_lr = optimiser.param_groups[0]['lr']
             avg_loss = epoch_loss / n_batches
             print(f"Epoch {epoch:4d} | Avg Loss: {avg_loss:.6f} | LR: {current_lr:.2e} | "
-                  f"PDE: {terms['PDE']:.5f} | Data: {terms['Data']:.5f} "
-                  f"(={terms['DataFrac']*100:.1f}% of loss)")
+                  f"PDE: {terms['PDE']:.5f} | Data: {terms['Data']:.5f} ")
 
     os.makedirs('data', exist_ok=True)
     torch.save(model.state_dict(), f'data/operator_minibatch_{tag}.pth')
@@ -476,4 +473,5 @@ def train(m=0.0, p=0.0, t=0.12, Re=200.0, alpha_min_deg=-6.0, alpha_max_deg=6.0)
 
 
 if __name__ == "__main__":
+
     train(m=0.0, p=0.0, t=0.12, Re=200.0, alpha_min_deg=-6.0, alpha_max_deg=6.0)
