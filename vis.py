@@ -492,8 +492,12 @@ if __name__ == "__main__":
                      m=0.0, p=0.0, t=0.12, alpha_min=ALPHA_MIN, alpha_max=ALPHA_MAX)
 
     # 4. Detailed OpenFOAM-vs-operator comparison with NRMSE annotated,
-    #    one per trained alpha.
-    for alpha_deg, vtk_path in sorted(VTK_FILES.items()):
+    trained_alphas = [-6.0, 0.0, 6.0]
+
+    for alpha_deg in trained_alphas:
+        # Pull the VOLUME vtk path from the dictionary generated in Step 1
+        vtk_path = full_vtk_dict[alpha_deg]
+
         compare_foam_and_operator(
             vtk_path=vtk_path,
             model_path=MODEL_PATH,
