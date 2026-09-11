@@ -13,9 +13,8 @@ os.makedirs(FIGURES_DIR, exist_ok=True)
 
 # Define the models we want to compare based on your naca_pinn_4.py runs
 RUN_CONFIGS = {
-    "Rejection (Full CFD)": "rejection_weights_full",
-    "Rejection (12 Taps, Linear)": "rejection_weights_taps12",
-    "Rejection (12 Taps, Clustered)": "rejection_weights_taps12clustered",
+    "Full Coverage": "rejection_weights_full",
+    "Sparse Coverage": "rejection_weights_sparse_12",
 }
 
 FIELD_LABELS = ["u", "v", "p"]
@@ -139,42 +138,10 @@ def plot_field_comparison(result, label, file_suffix, m, p, t, Re):
     plt.close(fig)
 
 
-def plot_sensor_placement(vtk_path, n_sensors, m=0.0, p=0.0, t=0.12, label=None, tap_method='cosine'):
-    """Visualise where the wall-pressure supervision taps land on the airfoil surface.
-    Kept separate from training so it can be called standalone to sanity-check a tap
-    layout (e.g. linear vs. cosine-clustered) before committing to a training run."""
-    xb, yb, _ = generate_naca_polygon(num_points=600, m=m, p=p, t=t)
-    xb_plot = np.append(xb.cpu().numpy().flatten(), xb.cpu().numpy().flatten()[0])
-    yb_plot = np.append(yb.cpu().numpy().flatten(), yb.cpu().numpy().flatten()[0])
-
-    x_cfd, y_cfd, _ = load_wall_pressure_values(vtk_path, n_sensors=n_sensors, sensor_method=tap_method)
-    x_sensors = x_cfd.detach().cpu().numpy()
-    y_sensors = y_cfd.detach().cpu().numpy()
-
-    title_label = label or f"n={n_sensors}"
-    fig, ax = plt.subplots(figsize=(10, 4))
-    ax.plot(xb_plot, yb_plot, 'k-', linewidth=1.5, label='NACA 0012 Surface')
-    ax.scatter(x_sensors, y_sensors, color='red', s=50, zorder=5,
-               label=f'Sensor Taps (n={len(x_sensors)})')
-
-    ax.set_xlabel("x/c")
-    ax.set_ylabel("y")
-    ax.set_title(f"Physical Sensor Placement ({title_label}, requested {n_sensors}, got {len(x_sensors)})")
-    ax.axis('equal')
-    ax.legend()
-    ax.grid(True, alpha=0.3)
-
-    out_path = f"{FIGURES_DIR}/sensor_placement_{title_label.replace(' ', '_')}.png"
-    plt.tight_layout()
-    plt.savefig(out_path, dpi=150, bbox_inches='tight')
-    print(f"Saved {out_path}")
-    plt.close(fig)
-
-
-def plot_sensor_placement_grid(vtk_path, configs, m=0.0, p=0.0, t=0.12):
-    """Side-by-side comparison of multiple tap layouts on one figure.
-    configs: list of (label, n_sensors, tap_method) tuples, e.g.
-        [("Full CFD", None, None), ("Sparse, Linear", 12, "linear"), ("Sparse, Clustered", 12, "cosine")]
+def plot_sensor_placement_grid(vtk_path, configs, m=0.0, p=0.0, t=0.12, suffix="0012"):
+    """Side-by-side comparison of tap layouts on one figure.
+    configs: list of (label, n_sensors) tuples, e.g.
+        [("Full CFD", None), ("Sparse, Clustered", 12)]
     """
     xb, yb, _ = generate_naca_polygon(num_points=600, m=m, p=p, t=t)
     xb_plot = np.append(xb.cpu().numpy().flatten(), xb.cpu().numpy().flatten()[0])
@@ -184,10 +151,8 @@ def plot_sensor_placement_grid(vtk_path, configs, m=0.0, p=0.0, t=0.12):
     if len(configs) == 1:
         axes = [axes]
 
-    for ax, (label, n_sensors, tap_method) in zip(axes, configs):
-        x_cfd, y_cfd, _ = load_wall_pressure_values(
-            vtk_path, n_sensors=n_sensors, sensor_method=tap_method or 'cosine'
-        )
+    for ax, (label, n_sensors) in zip(axes, configs):
+        x_cfd, y_cfd, _ = load_wall_pressure_values(vtk_path, n_sensors=n_sensors)
         x_sensors = x_cfd.detach().cpu().numpy()
         y_sensors = y_cfd.detach().cpu().numpy()
 
@@ -200,14 +165,14 @@ def plot_sensor_placement_grid(vtk_path, configs, m=0.0, p=0.0, t=0.12):
 
     axes[0].set_ylabel("y")
 
-    out_path = f"{FIGURES_DIR}/sensor_placement_comparison.png"
+    out_path = f"{FIGURES_DIR}/sensor_placement_comparison_{suffix}.png"
     plt.tight_layout()
     plt.savefig(out_path, dpi=150, bbox_inches='tight')
     print(f"Saved {out_path}")
     plt.close(fig)
 
 
-def plot_nrmse_summary(nrmse_data):
+def plot_nrmse_summary(nrmse_data, suffix="0012"):
     labels = list(nrmse_data.keys())
     x = np.arange(len(labels))
     width = 0.25
@@ -226,14 +191,14 @@ def plot_nrmse_summary(nrmse_data):
     ax.set_yscale('log')
     ax.grid(axis='y', alpha=0.3, which='both')
 
-    out_path = f"{FIGURES_DIR}/nrmse_hybrid_summary.png"
+    out_path = f"{FIGURES_DIR}/nrmse_hybrid_summary_{suffix}.png"
     plt.tight_layout()
     plt.savefig(out_path, dpi=150, bbox_inches='tight')
     print(f"Saved {out_path}")
     plt.close(fig)
 
 
-def plot_surface_cp(surface_vtk_path, model_paths, Re=200.0):
+def plot_surface_cp(surface_vtk_path, model_paths, Re=200.0, suffix="0012"):
     print("\nExtracting Surface Cp from OpenFOAM vs PINN Methods...")
     mesh = pv.read(surface_vtk_path)
     if 'p' not in mesh.point_data and 'p' in mesh.cell_data:
@@ -284,18 +249,18 @@ def plot_surface_cp(surface_vtk_path, model_paths, Re=200.0):
     ax.legend(bbox_to_anchor=(1.05, 1), loc='upper left')
     ax.grid(alpha=0.3)
 
-    out_path = f"{FIGURES_DIR}/cp_hybrid_comparison.png"
+    out_path = f"{FIGURES_DIR}/cp_hybrid_comparison_{suffix}.png"
     plt.tight_layout()
     plt.savefig(out_path, dpi=200, bbox_inches='tight')
     print(f"Saved {out_path}")
     plt.close(fig)
 
 
-def compare_all_methods(vtk_path, surface_vtk_path, m=0.0, p=0.0, t=0.12, Re=200.0, resolution=200):
+def compare_all_methods(vtk_path, surface_vtk_path, m=0.0, p=0.0, t=0.12, Re=200.0, resolution=200, suffix="0012"):
     nrmse_data = {}
     valid_model_paths = {}
 
-    for label, suffix in RUN_CONFIGS.items():
+    for label, config_suffix in RUN_CONFIGS.items():
         tag = run_tag(m, p, t, Re, suffix)
         model_path = f"data/viscous_pinn_{tag}.pth"
 
@@ -308,35 +273,29 @@ def compare_all_methods(vtk_path, surface_vtk_path, m=0.0, p=0.0, t=0.12, Re=200
         print(f"  RMSE  u: {result['rmse']['u']:.4f}   v: {result['rmse']['v']:.4f}   p: {result['rmse']['p']:.4f}")
         print(f"  NRMSE u: {result['nrmse']['u']:.4%}   v: {result['nrmse']['v']:.4%}   p: {result['nrmse']['p']:.4%}")
 
-        plot_field_comparison(result, label, suffix, m, p, t, Re)
+        plot_field_comparison(result, label, config_suffix, m, p, t, Re)
         nrmse_data[label] = result['nrmse']
         valid_model_paths[label] = model_path
 
     if nrmse_data:
-        plot_nrmse_summary(nrmse_data)
+        plot_nrmse_summary(nrmse_data, suffix=suffix)
 
     if valid_model_paths:
-        plot_surface_cp(surface_vtk_path, valid_model_paths, Re=Re)
+        plot_surface_cp(surface_vtk_path, valid_model_paths, Re=Re, suffix=suffix)
 
 
 if __name__ == "__main__":
     VTK_FILE = "data/openFOAM_2487.vtk"
     SURFACE_VTK = "data/airfoil_2487.vtk"
 
-    x_lin, y_lin, _ = load_wall_pressure_values(SURFACE_VTK, n_sensors=12, sensor_method='linear')
-    x_cos, y_cos, _ = load_wall_pressure_values(SURFACE_VTK, n_sensors=12, sensor_method='cosine')
-
-    print("linear x/c: ", sorted(x_lin.detach().cpu().numpy().flatten()))
-    print("cosine x/c: ", sorted(x_cos.detach().cpu().numpy().flatten()))
-
-    # Side-by-side sanity-check of all three tap layouts before/after training
+    # Sanity-check the tap layout before/after training
     plot_sensor_placement_grid(
         SURFACE_VTK,
         configs=[
-            ("Full CFD", None, None),
-            ("Sparse, Linear", 12, "linear"),
-            ("Sparse, Clustered", 12, "cosine"),
+            ("Full Coverage", None),
+            ("Sparse Coverage", 12),
         ],
+        suffix="0012"
     )
 
     compare_all_methods(
@@ -344,5 +303,29 @@ if __name__ == "__main__":
         surface_vtk_path=SURFACE_VTK,
         m=0.0, p=0.0, t=0.12,
         Re=200.0,
-        resolution=250
+        resolution=250,
+        suffix="0012"
+    )
+
+    VTK_FILE = "data/openFOAM_2035.vtk"
+    SURFACE_VTK = "data/airfoil_2035.vtk"
+
+    # Sanity-check the tap layout before/after training
+    plot_sensor_placement_grid(
+        SURFACE_VTK,
+        configs=[
+            ("Full Coverage", None),
+            ("Sparse Coverage", 12),
+        ],
+        m=0.02, p=0.4, t=0.12,
+        suffix = "2412"
+    )
+
+    compare_all_methods(
+        vtk_path=VTK_FILE,
+        surface_vtk_path=SURFACE_VTK,
+        m=0.02, p=0.4, t=0.12,
+        Re=200.0,
+        resolution=250,
+        suffix="2412"
     )

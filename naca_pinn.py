@@ -144,7 +144,7 @@ def generate_outer_boundaries(n_points=1000, x_min=X_MIN, x_max=X_MAX, y_min=Y_M
             to_tensor(x_floor), to_tensor(y_floor), to_tensor(x_out), to_tensor(y_out))
 
 
-def load_wall_pressure_values(vtk_path, n_sensors=None, sensor_method='cosine'):
+def load_wall_pressure_values(vtk_path, n_sensors=None):
     """
     Directly loads exact point coordinates and pressure values from OpenFOAM CFD data,
     bypassing all interpolation to serve as ground-truth targets for PINN training.
@@ -165,56 +165,47 @@ def load_wall_pressure_values(vtk_path, n_sensors=None, sensor_method='cosine'):
 
     # downsample if a specific number of sensors is requested
     if n_sensors is not None:
-        if sensor_method == 'linear':
-            idx = np.linspace(0, len(p_vals) - 1, n_sensors, dtype=int)
-            src_pts = src_pts[idx]
-            p_vals = p_vals[idx]
+        # Split into upper and lower surfaces
+        top_mask = src_pts[:, 1] >= -1e-5
+        bot_mask = src_pts[:, 1] < -1e-5
 
-        elif sensor_method == 'cosine':
-            # Split into upper and lower surfaces
-            top_mask = src_pts[:, 1] >= -1e-5
-            bot_mask = src_pts[:, 1] < -1e-5
+        top_pts, top_p = src_pts[top_mask], p_vals[top_mask]
+        bot_pts, bot_p = src_pts[bot_mask], p_vals[bot_mask]
 
-            top_pts, top_p = src_pts[top_mask], p_vals[top_mask]
-            bot_pts, bot_p = src_pts[bot_mask], p_vals[bot_mask]
+        # Divide sensors evenly between top and bottom
+        n_top = n_sensors // 2
+        n_bot = n_sensors - n_top
 
-            # Divide sensors evenly between top and bottom
-            n_top = n_sensors // 2
-            n_bot = n_sensors - n_top
+        # Generate n+1 points, then slice [1:] to skip the exact x=0 point
+        beta_top = np.linspace(0, np.pi, n_top + 1)[1:]
+        ideal_x_top = 0.5 * (1 - np.cos(beta_top))
 
-            # Generate n+1 points, then slice [1:] to skip the exact x=0 point
-            beta_top = np.linspace(0, np.pi, n_top + 1)[1:]
-            ideal_x_top = 0.5 * (1 - np.cos(beta_top))
+        beta_bot = np.linspace(0, np.pi, n_bot + 1)[:-1]
+        ideal_x_bot = 0.5 * (1 - np.cos(beta_bot))
 
-            beta_bot = np.linspace(0, np.pi, n_bot + 1)[:-1]
-            ideal_x_bot = 0.5 * (1 - np.cos(beta_bot))
+        # Find the closest OpenFOAM points to these ideal X coordinates
+        chosen_pts = []
+        chosen_p = []
 
-            # Find the closest OpenFOAM points to these ideal X coordinates
-            chosen_pts = []
-            chosen_p = []
+        for x_target in ideal_x_top:
+            idx = np.argmin(np.abs(top_pts[:, 0] - x_target))
+            chosen_pts.append(top_pts[idx])
+            chosen_p.append(top_p[idx])
 
-            for x_target in ideal_x_top:
-                idx = np.argmin(np.abs(top_pts[:, 0] - x_target))
-                chosen_pts.append(top_pts[idx])
-                chosen_p.append(top_p[idx])
+        for x_target in ideal_x_bot:
+            idx = np.argmin(np.abs(bot_pts[:, 0] - x_target))
+            chosen_pts.append(bot_pts[idx])
+            chosen_p.append(bot_p[idx])
 
-            for x_target in ideal_x_bot:
-                idx = np.argmin(np.abs(bot_pts[:, 0] - x_target))
-                chosen_pts.append(bot_pts[idx])
-                chosen_p.append(bot_p[idx])
+        # Convert lists to arrays
+        chosen_pts = np.array(chosen_pts)
+        chosen_p = np.array(chosen_p)
 
-            # Convert lists to arrays
-            chosen_pts = np.array(chosen_pts)
-            chosen_p = np.array(chosen_p)
+        # Filter out any duplicate coordinates
+        unique_pts, unique_indices = np.unique(chosen_pts, axis=0, return_index=True)
 
-            # Filter out any duplicate coordinates
-            unique_pts, unique_indices = np.unique(chosen_pts, axis=0, return_index=True)
-
-            src_pts = unique_pts
-            p_vals = chosen_p[unique_indices]
-
-        else:
-            raise ValueError(f"Unknown tap_method '{sensor_method}', expected 'linear' or 'cosine'")
+        src_pts = unique_pts
+        p_vals = chosen_p[unique_indices]
 
     # Convert directly to device tensors
     x_cfd = torch.tensor(src_pts[:, 0:1], dtype=torch.float32, requires_grad=True).to(device)
@@ -399,15 +390,12 @@ def sample_points(model, x_coloc, y_coloc, airfoil_poly, n_add=500, n_candidate_
     return x_new, y_new
 
 
-def train(m=0.0, p=0.0, t=0.12, Re=200.0, sensors=None, use_rejection=USE_REJECTION_SAMPLING,
-          sensor_label=None, tap_method='cosine'):
+def train(m=0.0, p=0.0, t=0.12, Re=200.0, sensors=None, use_rejection=USE_REJECTION_SAMPLING):
     c = 1.0
-    sampling_tag = "rejection" if use_rejection else "uniform"
-    sensor_tag = "full" if sensors is None else (sensor_label if sensor_label else f"taps{sensors}")
+    sensor_tag = "full" if sensors is None else f"sparse_{sensors}"
     tag = f"{int(m * 100)}{int(p * 10)}{int(t * 100):02d}"
-    run_tag = f"{tag}_Re{int(Re)}_{sampling_tag}_weights_{sensor_tag}"
-    print(f"\nTraining Viscous NACA {tag}, Re={Re:.0f} | sampling={sampling_tag}  | "
-          f"sensors={sensor_tag} "
+    run_tag = f"{tag}_Re{int(Re)}_{sensor_tag}_coverage"
+    print(f"\nTraining Viscous NACA {tag}, Re={Re:.0f}  | sensors={sensor_tag} "
           f"| domain=x[{X_MIN},{X_MAX}] y[{Y_MIN},{Y_MAX}]")
 
     # Generate static points
@@ -415,7 +403,7 @@ def train(m=0.0, p=0.0, t=0.12, Re=200.0, sensors=None, use_rejection=USE_REJECT
     x_in, y_in, x_ceil, y_ceil, x_floor, y_floor, x_out, y_out = generate_outer_boundaries(4000)
     x_coloc, y_coloc = generate_collocation_points(55000, airfoil_poly, use_rejection=use_rejection)
 
-    p_wall_target = load_wall_pressure_values(OPENFOAM_SURFACE, n_sensors=sensors, sensor_method=tap_method)
+    p_wall_target = load_wall_pressure_values(OPENFOAM_SURFACE, n_sensors=sensors)
 
     model = ViscousPINN(Re=Re, hidden_dim=128, num_layers=6).to(device)
     optimiser = torch.optim.Adam(model.parameters(), lr=1e-3)
@@ -491,11 +479,12 @@ if __name__ == "__main__":
     # Full coverage
     train(m=0.0, p=0.0, t=0.12, Re=200.0, use_rejection=True)
 
-    # sparse, uniform sampling
-    train(m=0.0, p=0.0, t=0.12, Re=200.0, use_rejection=True, sensors=12, tap_method='linear')
-
     # sparse, clustered sampling
-    train(m=0.0, p=0.0, t=0.12, Re=200.0, use_rejection=True, sensors=12, tap_method='cosine',
-          sensor_label="taps12clustered")
+    train(m=0.0, p=0.0, t=0.12, Re=200.0, use_rejection=True, sensors=12)
 
-    # train(m=0.02, p=0.4, t=0.12, Re=200.0)
+    OPENFOAM = "data/openFOAM_2035.vtk"
+    OPENFOAM_SURFACE = "data/airfoil_2035.vtk"
+
+    train(m=0.02, p=0.4, t=0.12, Re=200.0, use_rejection=True)
+
+    train(m=0.02, p=0.4, t=0.12, Re=200.0, use_rejection=True, sensors=12)
