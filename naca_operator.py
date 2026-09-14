@@ -286,8 +286,14 @@ class ViscousOperator(nn.Module):
 
         branch_input = torch.cat([alpha_scaled, Re_scaled], dim=1)
 
+        # Rotate spatial coordinates by -alpha (aligning inflow to horizontal)
+        cos_neg_a = torch.cos(-alpha)
+        sin_neg_a = torch.sin(-alpha)
+        x_rot = x * cos_neg_a - y * sin_neg_a
+        y_rot = x * sin_neg_a + y * cos_neg_a
+
         # Trunk pass
-        inputs = torch.cat([x, y], dim=1)
+        inputs = torch.cat([x_rot, y_rot], dim=1)
         m = self.phi(self.m_gate(inputs))
         n = self.phi(self.n_gate(inputs))
         h = self.phi(self.h_init(inputs))
@@ -305,13 +311,19 @@ class ViscousOperator(nn.Module):
         raw_v = torch.sum(b_v * t, dim=1, keepdim=True) + self.bias_v
         raw_p = torch.sum(b_p * t, dim=1, keepdim=True) + self.bias_p
 
+        # rotate back
+        cos_pos_a = torch.cos(alpha)
+        sin_pos_a = torch.sin(alpha)
+        u_unrot = raw_u * cos_pos_a - raw_v * sin_pos_a
+        v_unrot = raw_u * sin_pos_a + raw_v * cos_pos_a
+
         # Background freestream reference frame changes
         u_inf = torch.cos(alpha)
         v_inf = torch.sin(alpha)
 
-        u = u_inf + raw_u
-        v = v_inf + raw_v
-        p = 0.0 + raw_p
+        u = u_inf + u_unrot
+        v = v_inf + v_unrot
+        p = raw_p
 
         return u, v, p
 
