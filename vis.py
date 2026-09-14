@@ -13,8 +13,8 @@ os.makedirs(FIGURES_DIR, exist_ok=True)
 
 # Define the models we want to compare based on your naca_pinn_4.py runs
 RUN_CONFIGS = {
-    "Full Coverage": "rejection_weights_full",
-    "Sparse Coverage": "rejection_weights_sparse_12",
+    "Full Coverage": "full_coverage",
+    "Sparse Coverage": "sparse_12_coverage",
 }
 
 FIELD_LABELS = ["u", "v", "p"]
@@ -23,7 +23,6 @@ FIELD_LABELS = ["u", "v", "p"]
 def run_tag(m, p, t, Re, suffix):
     tag = f"{int(m * 100)}{int(p * 10)}{int(t * 100):02d}"
     return f"{tag}_Re{int(Re)}_{suffix}"
-
 
 def evaluate_pinn_vs_foam(vtk_path, model_path, Re, m, p, t, resolution=250,
                           x_range=(-2.0, 5.0), y_range=(-3.0, 3.0)):
@@ -261,7 +260,7 @@ def compare_all_methods(vtk_path, surface_vtk_path, m=0.0, p=0.0, t=0.12, Re=200
     valid_model_paths = {}
 
     for label, config_suffix in RUN_CONFIGS.items():
-        tag = run_tag(m, p, t, Re, suffix)
+        tag = run_tag(m, p, t, Re, config_suffix)
         model_path = f"data/viscous_pinn_{tag}.pth"
 
         if not os.path.exists(model_path):
