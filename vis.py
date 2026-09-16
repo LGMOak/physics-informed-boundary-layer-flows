@@ -266,34 +266,62 @@ def plot_loss_curves(curves, save=True):
 # ---------------------------------------------------------------------------
 
 def plot_collocation_distributions(coloc_paths, airfoil_poly, save=True,
-                                    x_range=(-2.0, 5.0), y_range=(-3.0, 3.0)):
+                                   x_range=(-2.0, 5.0), y_range=(-3.0, 3.0)):
     """coloc_paths: dict[method_int] -> path to coloc_points_*.npz"""
-    methods = sorted(coloc_paths.keys())
-    fig, axes = plt.subplots(1, len(methods), figsize=(5 * len(methods), 5), sharey=True)
-    if len(methods) == 1:
+
+    # Filter for only the unique spatial distributions
+    # (1: Uniform, 2: Boxes, 4: RAD, 5: Rejection)
+    unique_spatial_methods = [1, 2, 4, 5]
+    methods = [m for m in sorted(coloc_paths.keys()) if m in unique_spatial_methods]
+    n_methods = len(methods)
+
+    # Define grid layout (2 rows, 2 columns)
+    ncols = 2
+    nrows = (n_methods + ncols - 1) // ncols
+
+    # Adjust figsize to match the new 2x2 grid
+    fig, axes = plt.subplots(nrows, ncols, figsize=(5 * ncols, 5 * nrows), sharex=True, sharey=True)
+
+    # Flatten the axes array for easy 1D iteration
+    if type(axes) == np.ndarray:
+        axes = axes.flatten()
+    else:
         axes = [axes]
 
     poly_x, poly_y = airfoil_poly.exterior.xy
 
-    for ax, method in zip(axes, methods):
+    for i, (ax, method) in enumerate(zip(axes, methods)):
         data = np.load(coloc_paths[method])
         ax.scatter(data['x'], data['y'], s=0.5, alpha=0.25, color='steelblue', rasterized=True)
         ax.plot(poly_x, poly_y, color='black', linewidth=1.2)
         ax.fill(poly_x, poly_y, color='white')
+
         ax.set_title(METHOD_LABELS[method], fontsize=11)
         ax.set_xlim(*x_range)
         ax.set_ylim(*y_range)
         ax.set_aspect('equal')
-        ax.set_xlabel('$x$')
 
-    axes[0].set_ylabel('$y$')
-    fig.suptitle('Collocation Point Distributions by Sampling Strategy', y=1.02, fontsize=13)
+        # Only put y-labels on the first column
+        if i % ncols == 0:
+            ax.set_ylabel('$y$')
+
+        # Only put x-labels on the bottom row
+        if i >= (nrows - 1) * ncols:
+            ax.set_xlabel('$x$')
+
+    # Remove any empty subplots if there are fewer methods than grid spaces
+    for i in range(n_methods, len(axes)):
+        fig.delaxes(axes[i])
+
+    # Adjust title position for a multi-row grid
+    fig.suptitle('Collocation Point Distributions by Sampling Strategy', y=0.96, fontsize=14)
 
     plt.tight_layout()
     if save:
         out_path = f"{FIGURES_DIR}/collocation_distributions.png"
         plt.savefig(out_path, dpi=150, bbox_inches='tight')
         print(f"Saved {out_path}")
+
     return fig
 
 
@@ -332,8 +360,8 @@ def plot_surface_cp(surface_vtk_path, model_paths, Re=200.0, save=True):
     Cp_foam = 2.0 * p_foam
 
     # Split and sort for clean line plotting
-    top_mask = y_foam >= 0
-    bot_mask = y_foam < 0
+    top_mask = (y_foam >= 0) & (x_foam < 0.995)  # Exclude the blunt cutoff artifact
+    bot_mask = (y_foam < 0) & (x_foam < 0.995)
     sort_top = np.argsort(x_foam[top_mask])
     sort_bot = np.argsort(x_foam[bot_mask])
 
@@ -350,8 +378,9 @@ def plot_surface_cp(surface_vtk_path, model_paths, Re=200.0, save=True):
     x_t = torch.tensor(x_foam, dtype=torch.float32).view(-1, 1).to(device)
     y_t = torch.tensor(y_foam, dtype=torch.float32).view(-1, 1).to(device)
 
+    highlight_methods = [1, 4, 5, 6]
     for method_id, model_path in model_paths.items():
-        if not os.path.exists(model_path):
+        if not os.path.exists(model_path) or method_id not in highlight_methods:
             continue
 
         model = ViscousPINN(Re=Re).to(device)
