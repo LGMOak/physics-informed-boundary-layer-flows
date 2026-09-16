@@ -145,69 +145,68 @@ def generate_outer_boundaries(n_points=1000, x_min=X_MIN, x_max=X_MAX, y_min=Y_M
 
 
 def load_wall_pressure_values(vtk_path, n_sensors=None):
-    """
-    Directly loads exact point coordinates and pressure values from OpenFOAM CFD data,
-    bypassing all interpolation to serve as ground-truth targets for PINN training.
-    """
     mesh = pv.read(vtk_path)
     if 'p' not in mesh.point_data and 'p' in mesh.cell_data:
         mesh = mesh.cell_data_to_point_data()
 
-    # Extract exact 2D coordinates and pressure array
     src_pts = mesh.points[:, :2]
     p_vals = np.asarray(mesh.point_data['p']).reshape(-1, 1)
 
-    # sort by angle to ensure a clean sequential walk
-    theta = np.arctan2(src_pts[:, 1], 0.5 - src_pts[:, 0])
-    order = np.argsort(theta)
-    src_pts = src_pts[order]
-    p_vals = p_vals[order]
-
-    # downsample if a specific number of sensors is requested
     if n_sensors is not None:
         # Split into upper and lower surfaces
         top_mask = src_pts[:, 1] >= -1e-5
-        bot_mask = src_pts[:, 1] < -1e-5
+        bot_mask = ~top_mask
 
         top_pts, top_p = src_pts[top_mask], p_vals[top_mask]
         bot_pts, bot_p = src_pts[bot_mask], p_vals[bot_mask]
 
-        # Divide sensors evenly between top and bottom
-        n_top = n_sensors // 2
-        n_bot = n_sensors - n_top
+        # LE nearest mesh point to (0, 0)
+        all_pts, all_p = src_pts, p_vals
+        le_idx = np.argmin(np.sum((all_pts - np.array([0.0, 0.0])) ** 2, axis=1))
+        le_pt, le_p = all_pts[le_idx], all_p[le_idx]
 
-        # Generate n+1 points, then slice [1:] to skip the exact x=0 point
-        beta_top = np.linspace(0, np.pi, n_top + 1)[1:]
-        ideal_x_top = 0.5 * (1 - np.cos(beta_top))
+        # TE nearest real node to (1, 0)
+        te_idx = np.argmin(np.sum((all_pts - np.array([1.0, 0.0])) ** 2, axis=1))
+        te_pt, te_p = all_pts[te_idx], all_p[te_idx]
 
-        beta_bot = np.linspace(0, np.pi, n_bot + 1)[:-1]
-        ideal_x_bot = 0.5 * (1 - np.cos(beta_bot))
+        # split the remainder between the surfaces
+        n_interior = n_sensors - 2
+        n_top = n_interior // 2
+        n_bot = n_interior - n_top
 
-        # Find the closest OpenFOAM points to these ideal X coordinates
-        chosen_pts = []
-        chosen_p = []
+        beta_top = np.linspace(0, np.pi, n_top + 2)[1:-1]
+        beta_bot = np.linspace(0, np.pi, n_bot + 2)[1:-1]
+        x_top_target = 0.5 * (1 - np.cos(beta_top))
+        x_bot_target = 0.5 * (1 - np.cos(beta_bot))
 
-        for x_target in ideal_x_top:
+        chosen_pts, chosen_p = [le_pt], [le_p]
+
+        for x_target in x_top_target:
             idx = np.argmin(np.abs(top_pts[:, 0] - x_target))
             chosen_pts.append(top_pts[idx])
             chosen_p.append(top_p[idx])
 
-        for x_target in ideal_x_bot:
+        chosen_pts.append(te_pt)
+        chosen_p.append(te_p)
+
+        for x_target in x_bot_target:
             idx = np.argmin(np.abs(bot_pts[:, 0] - x_target))
             chosen_pts.append(bot_pts[idx])
             chosen_p.append(bot_p[idx])
 
-        # Convert lists to arrays
         chosen_pts = np.array(chosen_pts)
         chosen_p = np.array(chosen_p)
 
-        # Filter out any duplicate coordinates
+        # hold only unique points in case an interior target and LE/TE argmin collided
         unique_pts, unique_indices = np.unique(chosen_pts, axis=0, return_index=True)
+        src_pts = unique_pts[np.argsort(unique_indices)]
+        p_vals = chosen_p[unique_indices][np.argsort(unique_indices)]
+    else:
+        theta = np.arctan2(src_pts[:, 1], 0.5 - src_pts[:, 0])
+        order = np.argsort(theta)
+        src_pts = src_pts[order]
+        p_vals = p_vals[order]
 
-        src_pts = unique_pts
-        p_vals = chosen_p[unique_indices]
-
-    # Convert directly to device tensors
     x_cfd = torch.tensor(src_pts[:, 0:1], dtype=torch.float32, requires_grad=True).to(device)
     y_cfd = torch.tensor(src_pts[:, 1:2], dtype=torch.float32, requires_grad=True).to(device)
     p_cfd = torch.tensor(p_vals, dtype=torch.float32).to(device)

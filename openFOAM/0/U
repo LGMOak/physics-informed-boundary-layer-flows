@@ -19,13 +19,13 @@ boundaryField
     }
     top
     {
-        type            fixedValue;
-        value           uniform (1 0 0);
+        type            freestream;
+        freestreamValue uniform (1 0 0);
     }
     bottom
     {
-        type            fixedValue;
-        value           uniform (1 0 0);
+        type            freestream;
+        freestreamValue uniform (1 0 0);
     }
     outlet
     {

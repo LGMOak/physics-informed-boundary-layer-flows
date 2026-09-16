@@ -18,11 +18,13 @@ boundaryField
     }
     top
     {
-        type            zeroGradient;
+        type            freestreamPressure;
+        freestreamValue uniform 0;
     }
     bottom
     {
-        type            zeroGradient;
+        type            freestreamPressure;
+        freestreamValue uniform 0;
     }
     outlet
     {
