@@ -284,8 +284,8 @@ def compare_all_methods(vtk_path, surface_vtk_path, m=0.0, p=0.0, t=0.12, Re=200
 
 
 if __name__ == "__main__":
-    VTK_FILE = "data/openFOAM_2487.vtk"
-    SURFACE_VTK = "data/airfoil_2487.vtk"
+    VTK_FILE = "data/openFOAM_6310.vtk"
+    SURFACE_VTK = "data/airfoil_6310.vtk"
 
     # Sanity-check the tap layout before/after training
     plot_sensor_placement_grid(

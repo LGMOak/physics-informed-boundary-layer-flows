@@ -39,5 +39,3 @@ def calculate_gci(phi1, phi2, phi3, r=1.414):
 
 # Example usage (Replace these with your final converged Cd values!)
 calculate_gci(phi1=0.29571713, phi2=0.29557449, phi3=0.29302351)
-
-calculate_gci(phi1=0.23703967, phi2=0.23703421, phi3=0.28141223)
