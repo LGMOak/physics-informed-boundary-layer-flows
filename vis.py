@@ -378,7 +378,7 @@ def plot_surface_cp(surface_vtk_path, model_paths, Re=200.0, save=True):
     x_t = torch.tensor(x_foam, dtype=torch.float32).view(-1, 1).to(device)
     y_t = torch.tensor(y_foam, dtype=torch.float32).view(-1, 1).to(device)
 
-    highlight_methods = [1, 4, 5, 6]
+    highlight_methods = [1, 2, 3, 4, 5, 6]
     for method_id, model_path in model_paths.items():
         if not os.path.exists(model_path) or method_id not in highlight_methods:
             continue
