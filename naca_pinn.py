@@ -176,6 +176,11 @@ def load_wall_pressure_values(vtk_path, n_sensors=None):
 
         beta_top = np.linspace(0, np.pi, n_top + 2)[1:-1]
         beta_bot = np.linspace(0, np.pi, n_bot + 2)[1:-1]
+
+        LE_WARP = 1.5  # tune value. higher means tighter LE clustering
+        beta_top = np.pi * (beta_top / np.pi) ** LE_WARP
+        beta_bot = np.pi * (beta_bot / np.pi) ** LE_WARP
+
         x_top_target = 0.5 * (1 - np.cos(beta_top))
         x_bot_target = 0.5 * (1 - np.cos(beta_bot))
 
@@ -320,16 +325,18 @@ def compute_loss(model, x_coloc, y_coloc, x_in, y_in, x_ceil, y_ceil, x_floor, y
         _, _, p_pred = model(x_cfd, y_cfd)
 
         # Create a boolean mask to isolate valid points
-        valid_idx = (x_cfd < 0.99).squeeze()
-
-        # Filter the input and target tensors directly
-        x_clean = x_cfd[valid_idx]
-        y_clean = y_cfd[valid_idx]
-        p_target_clean = p_cfd_target[valid_idx]
-
-        # Forward pass and standard mean loss
-        _, _, p_pred = model(x_clean, y_clean)
-        loss_wall_p = torch.mean((p_pred - p_target_clean) ** 2)
+        # valid_idx = (x_cfd < 0.99).squeeze()
+        #
+        # # Filter the input and target tensors directly
+        # x_clean = x_cfd[valid_idx]
+        # y_clean = y_cfd[valid_idx]
+        # p_target_clean = p_cfd_target[valid_idx]
+        #
+        # # Forward pass and standard mean loss
+        # _, _, p_pred = model(x_clean, y_clean)
+        # loss_wall_p = torch.mean((p_pred - p_target_clean) ** 2)
+        _, _, p_pred = model(x_cfd, y_cfd)
+        loss_wall_p = torch.mean((p_pred - p_cfd_target) ** 2)
     else:
         loss_wall_p = torch.tensor(0.0, device=device)
 
