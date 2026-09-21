@@ -345,16 +345,16 @@ if __name__ == "__main__":
     # )
 
     x_coloc, y_coloc, airfoil_poly = plot_collocation_distribution(
-        near_body_scale=0.35,
+        near_body_scale=0.25,
         wake_x_center=1.0,  # Pulls the dense wake back to hug the trailing edge
-        wake_x_scale=6.0,  # Stretches the wake smoothly all the way to the outlet
-        wake_y_scale=1.2,  # Fattens the wake to catch the +/- 5 degree alpha swing
+        wake_x_scale=1.25,  # Stretches the wake smoothly all the way to the outlet
+        wake_y_scale=1.25,  # Fattens the wake to catch the +/- 5 degree alpha swing
         floor_prob=0.15  # Anchors the outer pressure field
     )
 
-    x_np = x_coloc.cpu().numpy().flatten()
-    y_np = y_coloc.cpu().numpy().flatten()
-    report_point_budget_split(x_np, y_np, airfoil_poly)
-
-    plot_loss_history()
-    plot_ema_weights()
+    # x_np = x_coloc.cpu().numpy().flatten()
+    # y_np = y_coloc.cpu().numpy().flatten()
+    # report_point_budget_split(x_np, y_np, airfoil_poly)
+    #
+    # plot_loss_history()
+    # plot_ema_weights()

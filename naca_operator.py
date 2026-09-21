@@ -60,19 +60,19 @@ def generate_naca_polygon(num_points=600, m=0.0, p=0.0, t=0.12, c=1.0):
     return to_tensor(xb), to_tensor(yb), airfoil_poly
 
 def generate_collocation_points(n_points, airfoil_poly, alpha_rad=0.0,
-                                x_min=-5.0, x_max=8.0, y_min=-5.0, y_max=5.0, near_body_scale=0.35, wake_y_scale=1.25,
-                                wake_x_center=1.0, wake_x_scale=6.0, oversample=3.0, max_rounds=25):
+                                x_min=-5.0, x_max=8.0, y_min=-5.0, y_max=5.0,
+                                near_body_scale=0.25, wake_y_scale=1.25,
+                                wake_x_center=1.0, wake_x_scale_down=2.5, wake_x_scale_up=1.5,
+                                floor_prob=0.15, oversample=3.0, max_rounds=25):
     """
     Monte-Carlo rejection collocation point sampling. Density decays smoothly with distance.
 
     Acceptance probability is max of two kernels
         - near surface kernel: exp(-dist_to_airfoil / near_body_scale)
-        - wake kernel: exp(-|y| / wake_y_scale) * exp(-((x - wake_x_center)/wake_x_scale)^2)
+        - wake kernel: exp(-|y_perp| / wake_y_scale) * exp(-(d_wake/scale)^2),
+          scale = wake_x_scale_down downstream of wake_x_center, wake_x_scale_up upstream
     plus constant floor for background
     """
-    floor_prob = 0.15
-    wake_x_scale_up = 4.0
-    wake_x_scale_down = 6.0
     cos_a, sin_a = np.cos(alpha_rad), np.sin(alpha_rad)
 
     accepted_x, accepted_y = [], []
