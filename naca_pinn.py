@@ -50,8 +50,8 @@ def generate_naca_polygon(num_points=600, m=0.0, p=0.0, t=0.12, c=1.0):
     xl = x + yt * np.sin(theta)
     yl = yc - yt * np.cos(theta)
 
-    xb = np.concatenate([xu, xl[::-1][1:-1]]) * c
-    yb = np.concatenate([yu, yl[::-1][1:-1]]) * c
+    xb = np.concatenate([xu, xl[::-1][:-1]]) * c
+    yb = np.concatenate([yu, yl[::-1][:-1]]) * c
     xb = np.append(xb, xb[0])
     yb = np.append(yb, yb[0])
 
