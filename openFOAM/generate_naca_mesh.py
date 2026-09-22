@@ -49,8 +49,8 @@ def naca_coords(m=0.0, p=0.0, t=0.12, n=160, c=1.0):
     xl = x + yt*np.sin(theta)
     yl = yc - yt*np.cos(theta)
 
-    xb = np.concatenate([xu, xl[::-1][1:-1]]) * c
-    yb = np.concatenate([yu, yl[::-1][1:-1]]) * c
+    xb = np.concatenate([xu, xl[::-1][:-1]]) * c
+    yb = np.concatenate([yu, yl[::-1][:-1]]) * c
     return xb, yb
 
 

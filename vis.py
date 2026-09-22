@@ -287,44 +287,54 @@ if __name__ == "__main__":
     VTK_FILE = "data/openFOAM_6310.vtk"
     SURFACE_VTK = "data/airfoil_6310.vtk"
 
-    # Sanity-check the tap layout before/after training
-    plot_sensor_placement_grid(
-        SURFACE_VTK,
-        configs=[
-            ("Full Coverage", None),
-            ("Sparse Coverage", 12),
-        ],
-        suffix="0012"
-    )
+    mesh = pv.read(SURFACE_VTK)
+    pts = mesh.points
+    near_te = pts[:, 0] > 0.995
+    print(pts[near_te][:, :2])  # look at the x,y spread
 
-    compare_all_methods(
-        vtk_path=VTK_FILE,
-        surface_vtk_path=SURFACE_VTK,
-        m=0.0, p=0.0, t=0.12,
-        Re=200.0,
-        resolution=250,
-        suffix="0012"
-    )
+    # # Sanity-check the tap layout before/after training
+    # plot_sensor_placement_grid(
+    #     SURFACE_VTK,
+    #     configs=[
+    #         ("Full Coverage", None),
+    #         ("Sparse Coverage", 12),
+    #     ],
+    #     suffix="0012"
+    # )
+    #
+    # compare_all_methods(
+    #     vtk_path=VTK_FILE,
+    #     surface_vtk_path=SURFACE_VTK,
+    #     m=0.0, p=0.0, t=0.12,
+    #     Re=200.0,
+    #     resolution=250,
+    #     suffix="0012"
+    # )
 
-    VTK_FILE = "data/openFOAM_2035.vtk"
-    SURFACE_VTK = "data/airfoil_2035.vtk"
+    VTK_FILE = "data/openFOAM_3737.vtk"
+    SURFACE_VTK = "data/airfoil_3737.vtk"
 
-    # Sanity-check the tap layout before/after training
-    plot_sensor_placement_grid(
-        SURFACE_VTK,
-        configs=[
-            ("Full Coverage", None),
-            ("Sparse Coverage", 12),
-        ],
-        m=0.02, p=0.4, t=0.12,
-        suffix = "2412"
-    )
+    # # Sanity-check the tap layout before/after training
+    # plot_sensor_placement_grid(
+    #     SURFACE_VTK,
+    #     configs=[
+    #         ("Full Coverage", None),
+    #         ("Sparse Coverage", 12),
+    #     ],
+    #     m=0.02, p=0.4, t=0.12,
+    #     suffix = "2412"
+    # )
+    #
+    # compare_all_methods(
+    #     vtk_path=VTK_FILE,
+    #     surface_vtk_path=SURFACE_VTK,
+    #     m=0.02, p=0.4, t=0.12,
+    #     Re=200.0,
+    #     resolution=250,
+    #     suffix="2412"
+    # )
 
-    compare_all_methods(
-        vtk_path=VTK_FILE,
-        surface_vtk_path=SURFACE_VTK,
-        m=0.02, p=0.4, t=0.12,
-        Re=200.0,
-        resolution=250,
-        suffix="2412"
-    )
+    mesh = pv.read(SURFACE_VTK)
+    pts = mesh.points
+    near_te = pts[:, 0] > 0.995
+    print(pts[near_te][:, :2])  # look at the x,y spread
