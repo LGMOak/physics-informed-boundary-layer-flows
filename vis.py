@@ -171,7 +171,7 @@ def compute_field_metrics(model, alpha_deg, vtk_path, m=0.0, p=0.0, t=0.12,
     return metrics, grids
 
 
-def build_vtk_dict(openfoam_dir, re_value=200):
+def build_vtk_dict(openfoam_dir):
     """
     Scans openfoam_dir for files matching 'openFOAM_Re_{re_value}_alpha_{a}.vtk'
     and returns {alpha_deg: path}. Only picks up the alpha-sweep-at-fixed-Re
@@ -180,7 +180,7 @@ def build_vtk_dict(openfoam_dir, re_value=200):
     matched by this pattern.
     """
     import re as _re
-    pattern = _re.compile(rf"openFOAM_Re_{re_value}_alpha_(-?\d+)\.vtk$")
+    pattern = _re.compile(rf"run_alpha_(-?\d+)\.vtk$")
     vtk_dict = {}
     for fname in os.listdir(openfoam_dir):
         match = pattern.match(fname)
@@ -477,7 +477,7 @@ if __name__ == "__main__":
     #    (trained -6/0/6, interpolation -4/-2/2/4, extrapolation -10/-8/8/10).
     #    Point OPENFOAM_DIR at wherever your Re_200 alpha-sweep VTKs live.
     OPENFOAM_DIR = "openFOAM/results"  # <-- update if different
-    full_vtk_dict = build_vtk_dict(OPENFOAM_DIR, re_value=200)
+    full_vtk_dict = build_vtk_dict(OPENFOAM_DIR)
     evaluate_metrics_across_alphas(MODEL_PATH, alpha_min_deg=ALPHA_MIN, alpha_max_deg=ALPHA_MAX,
                                    vtk_dict=full_vtk_dict)
 

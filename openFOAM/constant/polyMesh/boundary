@@ -7,64 +7,66 @@
 \*---------------------------------------------------------------------------*/
 FoamFile
 {
-    format      ascii;
-    class       polyBoundaryMesh;
-    location    "constant/polyMesh";
-    object      boundary;
+    format          ascii;
+    class           polyBoundaryMesh;
+    location        "constant/polyMesh";
+    object          boundary;
 }
 // * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * //
 
-7
+
+7 // entry0
 (
     back
     {
         type            empty;
         physicalType    patch;
-        nFaces          23491;
-        startFace       38487;
+        nFaces          100411;
+        startFace       156252;
     }
     front
     {
         type            empty;
         physicalType    patch;
-        nFaces          23491;
-        startFace       61978;
+        nFaces          100411;
+        startFace       256663;
     }
     bottom
     {
         type            patch;
         physicalType    patch;
-        nFaces          44;
-        startFace       85469;
+        nFaces          123;
+        startFace       357074;
     }
     outlet
     {
         type            patch;
         physicalType    patch;
-        nFaces          34;
-        startFace       85513;
+        nFaces          95;
+        startFace       357197;
     }
     top
     {
         type            patch;
         physicalType    patch;
-        nFaces          44;
-        startFace       85547;
+        nFaces          123;
+        startFace       357292;
     }
     inlet
     {
         type            patch;
         physicalType    patch;
-        nFaces          34;
-        startFace       85591;
+        nFaces          95;
+        startFace       357415;
     }
     airfoil
     {
         type            wall;
         physicalType    patch;
-        nFaces          317;
-        startFace       85625;
+        nFaces          509;
+        startFace       357510;
     }
 )
+
 
 // ************************************************************************* //

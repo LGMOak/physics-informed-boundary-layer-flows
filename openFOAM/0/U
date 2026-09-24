@@ -8,30 +8,30 @@ FoamFile
 
 dimensions      [0 1 -1 0 0 0 0];
 
-internalField   uniform (0.984808 0.173648 0);
+internalField   uniform (0.987688 0.156434 0);
 
 boundaryField
 {
     inlet
     {
         type            fixedValue;
-        value           uniform (0.984808 0.173648 0);
+        value           uniform (0.987688 0.156434 0);
     }
     top
     {
         type            freestream;
-        freestreamValue uniform (0.984808 0.173648 0);
+        freestreamValue uniform (0.987688 0.156434 0);
     }
     bottom
     {
         type            freestream;
-        freestreamValue uniform (0.984808 0.173648 0);
+        freestreamValue uniform (0.987688 0.156434 0);
     }
     outlet
     {
         type            inletOutlet;
         inletValue      uniform (0 0 0);
-        value           uniform (0.984808 0.173648 0);
+        value           uniform (0.987688 0.156434 0);
     }
     airfoil
     {

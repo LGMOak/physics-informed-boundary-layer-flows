@@ -19,9 +19,9 @@ WALL_P_WEIGHT = 5.0
 RESIDUAL_WEIGHT_MIN, RESIDUAL_WEIGHT_MAX = 0.3, 3.0
 
 VTK_FILES = {
-    -6.0: "data/airfoil_Re_200_alpha_-6.vtk",
-     0.0: "data/airfoil_Re_200_alpha_0.vtk",
-     6.0: "data/airfoil_Re_200_alpha_6.vtk"
+    -6.0: "data/airfoil_alpha_-6_3112.vtk",
+     0.0: "data/airfoil_alpha_0_3133.vtk",
+     6.0: "data/airfoil_alpha_6_3093.vtk"
 }
 
 def naca_camber_thickness(x, m, p, t):
@@ -48,8 +48,8 @@ def generate_naca_polygon(num_points=600, m=0.0, p=0.0, t=0.12, c=1.0):
     xl = x + yt * np.sin(theta)
     yl = yc - yt * np.cos(theta)
 
-    xb = np.concatenate([xu, xl[::-1][1:-1]]) * c
-    yb = np.concatenate([yu, yl[::-1][1:-1]]) * c
+    xb = np.concatenate([xu, xl[::-1][:-1]]) * c
+    yb = np.concatenate([yu, yl[::-1][:-1]]) * c
     xb = np.append(xb, xb[0])
     yb = np.append(yb, yb[0])
 
@@ -253,7 +253,11 @@ class ViscousOperator(nn.Module):
         self.n_gate = nn.Linear(2, trunk_dim)
         self.h_init = nn.Linear(2, trunk_dim)
         self.z_layers = nn.ModuleList([nn.Linear(trunk_dim, trunk_dim) for _ in range(trunk_layers)])
-        self.trunk_out = nn.Linear(trunk_dim, p_dim)
+
+        # separate out u,v,p fields
+        self.trunk_out_u = nn.Linear(trunk_dim, p_dim)
+        self.trunk_out_v = nn.Linear(trunk_dim, p_dim)
+        self.trunk_out_p = nn.Linear(trunk_dim, p_dim)
 
         # branch net (parameter Re)
         self.branch_u = self._build_branch(branch_dim, p_dim)
@@ -292,16 +296,19 @@ class ViscousOperator(nn.Module):
         for z_layer in self.z_layers:
             z = self.phi(z_layer(h))
             h = (1.0 - z) * m + z * n
-        t = self.trunk_out(h)
+
+        t_u = self.trunk_out_u(h)
+        t_v = self.trunk_out_v(h)
+        t_p = self.trunk_out_p(h)
 
         # Branch pass
         b_u = self.branch_u(alpha_scaled)
         b_v = self.branch_v(alpha_scaled)
         b_p = self.branch_p(alpha_scaled)
 
-        raw_u = torch.sum(b_u * t, dim=1, keepdim=True) + self.bias_u
-        raw_v = torch.sum(b_v * t, dim=1, keepdim=True) + self.bias_v
-        raw_p = torch.sum(b_p * t, dim=1, keepdim=True) + self.bias_p
+        raw_u = torch.sum(b_u * t_u, dim=1, keepdim=True) + self.bias_u
+        raw_v = torch.sum(b_v * t_v, dim=1, keepdim=True) + self.bias_v
+        raw_p = torch.sum(b_p * t_p, dim=1, keepdim=True) + self.bias_p
 
         # undo rotation
         cos_pos_a = torch.cos(alpha)
