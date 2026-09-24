@@ -146,11 +146,10 @@ def generate_outer_boundaries(n_points=1000, x_min=X_MIN, x_max=X_MAX, y_min=Y_M
 
 def load_wall_pressure_values(vtk_path, n_sensors=None):
     mesh = pv.read(vtk_path)
-    if 'p' not in mesh.point_data and 'p' in mesh.cell_data:
-        mesh = mesh.cell_data_to_point_data()
 
-    src_pts = mesh.points[:, :2]
-    p_vals = np.asarray(mesh.point_data['p']).reshape(-1, 1)
+    centers = mesh.cell_centers().points
+    src_pts = centers[:, :2]
+    p_vals = np.asarray(mesh.cell_data['p']).reshape(-1, 1)
 
     if n_sensors is not None:
         # Split into upper and lower surfaces

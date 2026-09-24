@@ -198,60 +198,55 @@ def plot_nrmse_summary(nrmse_data, suffix="0012"):
 
 
 def plot_surface_cp(surface_vtk_path, model_paths, Re=200.0, suffix="0012"):
-    print("\nExtracting Surface Cp from OpenFOAM vs PINN Methods...")
     mesh = pv.read(surface_vtk_path)
-    if 'p' not in mesh.point_data and 'p' in mesh.cell_data:
-        mesh = mesh.cell_data_to_point_data()
+    centers = mesh.cell_centers().points
+    p_cell = np.asarray(mesh.cell_data['p'])
 
-    points = mesh.points
-    x_foam, y_foam = points[:, 0], points[:, 1]
-    p_foam = mesh.point_data['p']
-    Cp_foam = 2.0 * p_foam
+    # Retain the chordwise skin, omitting the base cap faces
+    skin_mask = centers[:, 0] < 0.995
+    x_skin = centers[skin_mask, 0]
+    y_skin = centers[skin_mask, 1]
+    cp_foam = p_cell[skin_mask] / 0.5  # U_inf = 1.0 -> 0.5 * U^2 = 0.5
 
-    top_mask = y_foam >= 0
-    bot_mask = y_foam < 0
-    sort_top = np.argsort(x_foam[top_mask])
-    sort_bot = np.argsort(x_foam[bot_mask])
-    x_top, Cp_foam_top = x_foam[top_mask][sort_top], Cp_foam[top_mask][sort_top]
-    x_bot, Cp_foam_bot = x_foam[bot_mask][sort_bot], Cp_foam[bot_mask][sort_bot]
+    top_mask = y_skin >= 0
+    bot_mask = ~top_mask
+
+    sort_top = np.argsort(x_skin[top_mask])
+    sort_bot = np.argsort(x_skin[bot_mask])
+
+    x_top, cp_foam_top = x_skin[top_mask][sort_top], cp_foam[top_mask][sort_top]
+    x_bot, cp_foam_bot = x_skin[bot_mask][sort_bot], cp_foam[bot_mask][sort_bot]
 
     fig, ax = plt.subplots(figsize=(10, 6))
-    ax.plot(x_top, Cp_foam_top, 'k-', linewidth=2.5, label="OpenFOAM (Upper)")
-    ax.plot(x_bot, Cp_foam_bot, 'k--', linewidth=2.5, label="OpenFOAM (Lower)")
+    ax.plot(x_top, cp_foam_top, 'k-', linewidth=2.5, label="OpenFOAM (Upper)")
+    ax.plot(x_bot, cp_foam_bot, 'k--', linewidth=2.5, label="OpenFOAM (Lower)")
 
-    colors = ['tab:blue', 'tab:orange', 'tab:green', 'tab:red', 'tab:purple']
-    x_t = torch.tensor(x_foam, dtype=torch.float32).view(-1, 1).to(device)
-    y_t = torch.tensor(y_foam, dtype=torch.float32).view(-1, 1).to(device)
-
+    colors = ['tab:blue', 'tab:orange', 'tab:green']
     for idx, (label, model_path) in enumerate(model_paths.items()):
         if not os.path.exists(model_path):
             continue
-
         model = ViscousPINN(Re=Re).to(device)
         model.load_state_dict(torch.load(model_path, map_location=device))
         model.eval()
 
         with torch.no_grad():
-            _, _, p_pinn = model(x_t, y_t)
+            _, _, p_top = model(torch.tensor(x_top, dtype=torch.float32).view(-1, 1).to(device),
+                                torch.tensor(y_skin[top_mask][sort_top], dtype=torch.float32).view(-1, 1).to(device))
+            _, _, p_bot = model(torch.tensor(x_bot, dtype=torch.float32).view(-1, 1).to(device),
+                                torch.tensor(y_skin[bot_mask][sort_bot], dtype=torch.float32).view(-1, 1).to(device))
 
-        Cp_pinn = 2.0 * p_pinn.cpu().numpy().flatten()
-        cp_rmse = np.sqrt(np.mean((Cp_foam - Cp_pinn) ** 2))
-        print(f"{label:<30} | C_p RMSE: {cp_rmse:.5f}")
+        cp_pinn_top = (p_top.cpu().numpy().flatten()) / 0.5
+        cp_pinn_bot = (p_bot.cpu().numpy().flatten()) / 0.5
 
-        ax.plot(x_top, Cp_pinn[top_mask][sort_top], color=colors[idx % len(colors)], alpha=0.8, label=label)
-        ax.plot(x_bot, Cp_pinn[bot_mask][sort_bot], color=colors[idx % len(colors)], alpha=0.8, linestyle='--')
+        ax.plot(x_top, cp_pinn_top, color=colors[idx % len(colors)], label=f"{label} (Upper)")
+        ax.plot(x_bot, cp_pinn_bot, color=colors[idx % len(colors)], linestyle='--')
 
     ax.invert_yaxis()
     ax.set_xlabel('$x/c$', fontsize=12)
-    ax.set_ylabel('Coefficient of Pressure ($C_p$)', fontsize=12)
-    ax.set_title(f"Surface Pressure Coefficient Distribution ($Re={int(Re)}$)", fontsize=14)
-    ax.legend(bbox_to_anchor=(1.05, 1), loc='upper left')
+    ax.set_ylabel('$C_p$', fontsize=12)
+    ax.legend()
     ax.grid(alpha=0.3)
-
-    out_path = f"{FIGURES_DIR}/cp_hybrid_comparison_{suffix}.png"
-    plt.tight_layout()
-    plt.savefig(out_path, dpi=200, bbox_inches='tight')
-    print(f"Saved {out_path}")
+    plt.savefig(f"{FIGURES_DIR}/cp_hybrid_comparison_{suffix}.png", dpi=200, bbox_inches='tight')
     plt.close(fig)
 
 
@@ -284,55 +279,55 @@ def compare_all_methods(vtk_path, surface_vtk_path, m=0.0, p=0.0, t=0.12, Re=200
 
 
 if __name__ == "__main__":
-    VTK_FILE = "data/openFOAM_6310.vtk"
-    SURFACE_VTK = "data/airfoil_6310.vtk"
+    VTK_FILE = "data/openFOAM_3497.vtk"
+    SURFACE_VTK = "data/airfoil_3497.vtk"
 
     mesh = pv.read(SURFACE_VTK)
     pts = mesh.points
     near_te = pts[:, 0] > 0.995
     print(pts[near_te][:, :2])  # look at the x,y spread
 
-    # # Sanity-check the tap layout before/after training
-    # plot_sensor_placement_grid(
-    #     SURFACE_VTK,
-    #     configs=[
-    #         ("Full Coverage", None),
-    #         ("Sparse Coverage", 12),
-    #     ],
-    #     suffix="0012"
-    # )
-    #
-    # compare_all_methods(
-    #     vtk_path=VTK_FILE,
-    #     surface_vtk_path=SURFACE_VTK,
-    #     m=0.0, p=0.0, t=0.12,
-    #     Re=200.0,
-    #     resolution=250,
-    #     suffix="0012"
-    # )
+    # Sanity-check the tap layout before/after training
+    plot_sensor_placement_grid(
+        SURFACE_VTK,
+        configs=[
+            ("Full Coverage", None),
+            ("Sparse Coverage", 12),
+        ],
+        suffix="0012"
+    )
 
-    VTK_FILE = "data/openFOAM_3737.vtk"
-    SURFACE_VTK = "data/airfoil_3737.vtk"
+    compare_all_methods(
+        vtk_path=VTK_FILE,
+        surface_vtk_path=SURFACE_VTK,
+        m=0.0, p=0.0, t=0.12,
+        Re=200.0,
+        resolution=250,
+        suffix="0012"
+    )
 
-    # # Sanity-check the tap layout before/after training
-    # plot_sensor_placement_grid(
-    #     SURFACE_VTK,
-    #     configs=[
-    #         ("Full Coverage", None),
-    #         ("Sparse Coverage", 12),
-    #     ],
-    #     m=0.02, p=0.4, t=0.12,
-    #     suffix = "2412"
-    # )
-    #
-    # compare_all_methods(
-    #     vtk_path=VTK_FILE,
-    #     surface_vtk_path=SURFACE_VTK,
-    #     m=0.02, p=0.4, t=0.12,
-    #     Re=200.0,
-    #     resolution=250,
-    #     suffix="2412"
-    # )
+    VTK_FILE = "data/openFOAM_3715.vtk"
+    SURFACE_VTK = "data/airfoil_3715.vtk"
+
+    # Sanity-check the tap layout before/after training
+    plot_sensor_placement_grid(
+        SURFACE_VTK,
+        configs=[
+            ("Full Coverage", None),
+            ("Sparse Coverage", 12),
+        ],
+        m=0.02, p=0.4, t=0.12,
+        suffix = "2412"
+    )
+
+    compare_all_methods(
+        vtk_path=VTK_FILE,
+        surface_vtk_path=SURFACE_VTK,
+        m=0.02, p=0.4, t=0.12,
+        Re=200.0,
+        resolution=250,
+        suffix="2412"
+    )
 
     mesh = pv.read(SURFACE_VTK)
     pts = mesh.points
