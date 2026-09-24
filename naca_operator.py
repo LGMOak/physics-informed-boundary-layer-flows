@@ -358,13 +358,16 @@ def compute_loss(model, aoa_coloc, x_coloc, y_coloc,
                  alpha_tb, x_tb, y_tb,
                  alpha_out, x_out, y_out,
                  alpha_bnd, x_bnd, y_bnd,
-                 cfd_targets=None):
+                 cfd_targets=None, fixed_weights=None):
     res_cont, res_mom_x, res_mom_y = compute_pde_residuals(model, aoa_coloc, x_coloc, y_coloc)
 
-    with torch.no_grad():
-        r_mag = torch.sqrt(res_cont.detach() ** 2 + res_mom_x.detach() ** 2 + res_mom_y.detach() ** 2 + 1e-8)
-        w_raw = r_mag / (torch.mean(r_mag) + 1e-8)
-        coloc_weights = torch.clamp(w_raw, min=RESIDUAL_WEIGHT_MIN, max=RESIDUAL_WEIGHT_MAX)
+    if fixed_weights is not None:
+        coloc_weights = fixed_weights
+    else:
+        with torch.no_grad():
+            r_mag = torch.sqrt(res_cont.detach() ** 2 + res_mom_x.detach() ** 2 + res_mom_y.detach() ** 2 + 1e-8)
+            w_raw = r_mag / (torch.mean(r_mag) + 1e-8)
+            coloc_weights = torch.clamp(w_raw, min=RESIDUAL_WEIGHT_MIN, max=RESIDUAL_WEIGHT_MAX)
 
     loss_cont = F.huber_loss(res_cont, torch.zeros_like(res_cont), delta=1.0, reduction='none')
     loss_mom_x = F.huber_loss(res_mom_x, torch.zeros_like(res_mom_x), delta=1.0, reduction='none')
@@ -482,6 +485,51 @@ def train(m=0.0, p=0.0, t=0.12, Re=200.0, alpha_min_deg=-6.0, alpha_max_deg=6.0)
             avg_loss = epoch_loss / n_batches
             print(f"Epoch {epoch:4d} | Avg Loss: {avg_loss:.6f} | LR: {current_lr:.2e} | "
                   f"PDE: {terms['PDE']:.5f} | Data: {terms['Data']:.5f} ")
+
+    print("\nPhase 2: L-BFGS...")
+
+    LBFGS_N = 200_000
+    perm = torch.randperm(a_coloc.shape[0], device=device)[:LBFGS_N]
+    a_fix, x_fix, y_fix = a_coloc[perm], x_coloc[perm], y_coloc[perm]
+
+    # Wall/inlet/slip/outlet losses are first-order at most (cheap) -- use
+    # the full static sets rather than subsampling those too.
+    a_b_full, x_b_full, y_b_full = tensor_product(x_bnd, y_bnd, alphas)
+    a_i_full, x_i_full, y_i_full = tensor_product(x_in, y_in, alphas)
+    a_s_full, x_s_full, y_s_full = tensor_product(x_slip, y_slip, alphas)
+    a_o_full, x_o_full, y_o_full = tensor_product(x_out, y_out, alphas)
+
+    model.eval()
+    res_cont, res_mom_x, res_mom_y = compute_pde_residuals(model, a_fix, x_fix, y_fix)
+    with torch.no_grad():
+        r_mag = torch.sqrt(res_cont.detach() ** 2 + res_mom_x.detach() ** 2 + res_mom_y.detach() ** 2 + 1e-8)
+        frozen_weights = torch.clamp(r_mag / (torch.mean(r_mag) + 1e-8),
+                                     min=RESIDUAL_WEIGHT_MIN, max=RESIDUAL_WEIGHT_MAX)
+    model.train()
+
+    print(f"L-BFGS frozen weight snapshot: min={frozen_weights.min().item():.2f} "
+          f"max={frozen_weights.max().item():.2f} mean={frozen_weights.mean().item():.2f}")
+
+    lbfgs_optim = torch.optim.LBFGS(model.parameters(), lr=0.5, max_iter=100,
+                                    line_search_fn="strong_wolfe")
+
+    def closure():
+        lbfgs_optim.zero_grad()
+        loss, _ = compute_loss(
+            model, a_fix, x_fix, y_fix,
+            a_i_full, x_i_full, y_i_full,
+            a_s_full, x_s_full, y_s_full,
+            a_o_full, x_o_full, y_o_full,
+            a_b_full, x_b_full, y_b_full,
+            cfd_targets=data_targets, fixed_weights=frozen_weights
+        )
+        loss.backward()
+        closure.n_calls += 1
+        return loss
+
+    closure.n_calls = 0
+    lbfgs_optim.step(closure)
+    print(f"LBFGS closure evaluations: {closure.n_calls}")
 
     os.makedirs('data', exist_ok=True)
     torch.save(model.state_dict(), f'data/operator_minibatch_{tag}.pth')
