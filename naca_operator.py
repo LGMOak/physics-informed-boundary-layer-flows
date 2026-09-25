@@ -488,7 +488,7 @@ def train(m=0.0, p=0.0, t=0.12, Re=200.0, alpha_min_deg=-6.0, alpha_max_deg=6.0)
 
     print("\nPhase 2: L-BFGS...")
 
-    LBFGS_N = 200_000
+    LBFGS_N = 100_000
     perm = torch.randperm(a_coloc.shape[0], device=device)[:LBFGS_N]
     a_fix, x_fix, y_fix = a_coloc[perm], x_coloc[perm], y_coloc[perm]
 
