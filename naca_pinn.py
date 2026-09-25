@@ -164,9 +164,12 @@ def load_wall_pressure_values(vtk_path, n_sensors=None):
         le_idx = np.argmin(np.sum((all_pts - np.array([0.0, 0.0])) ** 2, axis=1))
         le_pt, le_p = all_pts[le_idx], all_p[le_idx]
 
-        # TE nearest real node to (1, 0)
-        te_idx = np.argmin(np.sum((all_pts - np.array([1.0, 0.0])) ** 2, axis=1))
-        te_pt, te_p = all_pts[te_idx], all_p[te_idx]
+        # TE has finite thickness so require 2 points
+        te_top_idx = np.argmin(np.sum((top_pts - np.array([1.0, 0.0])) ** 2, axis=1))
+        te_top_pt, te_top_p = top_pts[te_top_idx], top_p[te_top_idx]
+
+        te_bot_idx = np.argmin(np.sum((bot_pts - np.array([1.0, 0.0])) ** 2, axis=1))
+        te_bot_pt, te_bot_p = bot_pts[te_bot_idx], bot_p[te_bot_idx]
 
         # split the remainder between the surfaces
         n_interior = n_sensors - 2
@@ -176,7 +179,7 @@ def load_wall_pressure_values(vtk_path, n_sensors=None):
         beta_top = np.linspace(0, np.pi, n_top + 2)[1:-1]
         beta_bot = np.linspace(0, np.pi, n_bot + 2)[1:-1]
 
-        LE_WARP = 1.5  # tune value. higher means tighter LE clustering
+        LE_WARP = 1.5  # higher means tighter LE clustering
         beta_top = np.pi * (beta_top / np.pi) ** LE_WARP
         beta_bot = np.pi * (beta_bot / np.pi) ** LE_WARP
 
@@ -190,8 +193,8 @@ def load_wall_pressure_values(vtk_path, n_sensors=None):
             chosen_pts.append(top_pts[idx])
             chosen_p.append(top_p[idx])
 
-        chosen_pts.append(te_pt)
-        chosen_p.append(te_p)
+        chosen_pts.append(te_top_pt)
+        chosen_p.append(te_top_p)
 
         for x_target in x_bot_target:
             idx = np.argmin(np.abs(bot_pts[:, 0] - x_target))
@@ -485,11 +488,11 @@ if __name__ == "__main__":
     train(m=0.0, p=0.0, t=0.12, Re=200.0, use_rejection=True)
 
     # sparse, clustered sampling
-    train(m=0.0, p=0.0, t=0.12, Re=200.0, use_rejection=True, sensors=12)
+    train(m=0.0, p=0.0, t=0.12, Re=200.0, use_rejection=True, sensors=13)
 
     OPENFOAM = "data/openFOAM_3715.vtk"
     OPENFOAM_SURFACE = "data/airfoil_3715.vtk"
 
     train(m=0.02, p=0.4, t=0.12, Re=200.0, use_rejection=True)
 
-    train(m=0.02, p=0.4, t=0.12, Re=200.0, use_rejection=True, sensors=12)
+    train(m=0.02, p=0.4, t=0.12, Re=200.0, use_rejection=True, sensors=13)
