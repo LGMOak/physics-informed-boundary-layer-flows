@@ -471,7 +471,7 @@ def compare_foam_and_operator(vtk_path, model_path, test_alpha_deg, tag,
 if __name__ == "__main__":
     TAG = "0012"
     ALPHA_MIN, ALPHA_MAX = -6.0, 6.0
-    MODEL_PATH = f"data/operator_minibatch_{TAG}.pth"
+    MODEL_PATH = f"data/operator_lbfgs_{TAG}.pth"
 
     # 1. Metrics vs ground truth at EVERY alpha you have Re=200 OpenFOAM for
     #    (trained -6/0/6, interpolation -4/-2/2/4, extrapolation -10/-8/8/10).
