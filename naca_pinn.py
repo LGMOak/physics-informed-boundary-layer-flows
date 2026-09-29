@@ -331,7 +331,7 @@ def compute_loss(model, x_coloc, y_coloc, x_in, y_in, x_ceil, y_ceil, x_floor, y
     loss_out = torch.mean(p_o ** 2 + u_o_x ** 2 + v_o_x ** 2)
 
     loss_bc = loss_wall + loss_inlet + loss_slip + loss_out
-    total_loss = loss_pde + (10.0 * loss_bc) + (WALL_P_Weight * loss_wall_p)
+    total_loss = loss_pde + (5.0 * loss_bc) + (WALL_P_Weight * loss_wall_p)
 
     if return_terms:
         terms = {
