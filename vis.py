@@ -79,11 +79,12 @@ def evaluate_pinn_vs_foam(vtk_path, model_path, Re, m, p, t, resolution=250,
     err_grids = {f: np.abs(foam_grids[f] - pinn_grids[f]) for f in FIELD_LABELS}
     rmse = {f: np.sqrt(np.nanmean(err_grids[f] ** 2)) for f in FIELD_LABELS}
     nrmse_vals = {f: nrmse(foam_grids[f], pinn_grids[f]) for f in FIELD_LABELS}
+    linf = {f: np.nanmax(err_grids[f]) for f in FIELD_LABELS}
 
     return {
         'X': X, 'Y': Y,
         'foam': foam_grids, 'pinn': pinn_grids, 'err': err_grids,
-        'rmse': rmse, 'nrmse': nrmse_vals,
+        'rmse': rmse, 'nrmse': nrmse_vals, 'linf': linf,  # Return it here
         'airfoil_poly': airfoil_poly,
     }
 
@@ -266,6 +267,7 @@ def compare_all_methods(vtk_path, surface_vtk_path, m=0.0, p=0.0, t=0.12, Re=200
         result = evaluate_pinn_vs_foam(vtk_path, model_path, Re, m, p, t, resolution)
         print(f"  RMSE  u: {result['rmse']['u']:.4f}   v: {result['rmse']['v']:.4f}   p: {result['rmse']['p']:.4f}")
         print(f"  NRMSE u: {result['nrmse']['u']:.4%}   v: {result['nrmse']['v']:.4%}   p: {result['nrmse']['p']:.4%}")
+        print(f"  L-inf u: {result['linf']['u']:.4f}   v: {result['linf']['v']:.4f}   p: {result['linf']['p']:.4f}")
 
         plot_field_comparison(result, label, config_suffix, m, p, t, Re)
         nrmse_data[label] = result['nrmse']
@@ -282,10 +284,10 @@ if __name__ == "__main__":
     VTK_FILE = "data/openFOAM_3497.vtk"
     SURFACE_VTK = "data/airfoil_3497.vtk"
 
-    mesh = pv.read(SURFACE_VTK)
-    pts = mesh.points
-    near_te = pts[:, 0] > 0.995
-    print(pts[near_te][:, :2])  # look at the x,y spread
+    # mesh = pv.read(SURFACE_VTK)
+    # pts = mesh.points
+    # near_te = pts[:, 0] > 0.995
+    # print(pts[near_te][:, :2])  # look at the x,y spread
 
     # Sanity-check the tap layout before/after training
     plot_sensor_placement_grid(
@@ -328,8 +330,3 @@ if __name__ == "__main__":
         resolution=250,
         suffix="2412"
     )
-
-    mesh = pv.read(SURFACE_VTK)
-    pts = mesh.points
-    near_te = pts[:, 0] > 0.995
-    print(pts[near_te][:, :2])  # look at the x,y spread

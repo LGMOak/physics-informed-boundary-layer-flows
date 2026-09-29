@@ -144,82 +144,52 @@ def generate_outer_boundaries(n_points=1000, x_min=X_MIN, x_max=X_MAX, y_min=Y_M
             to_tensor(x_floor), to_tensor(y_floor), to_tensor(x_out), to_tensor(y_out))
 
 
-def load_wall_pressure_values(vtk_path, n_sensors=None):
+def load_wall_pressure_values(vtk_path, n_sensors=None, te_x=0.995, cluster=1.5):
     mesh = pv.read(vtk_path)
+    pts = mesh.cell_centers().points[:, :2]
+    p = np.asarray(mesh.cell_data['p']).reshape(-1, 1)
 
-    centers = mesh.cell_centers().points
-    src_pts = centers[:, :2]
-    p_vals = np.asarray(mesh.cell_data['p']).reshape(-1, 1)
+    # Drop duplicate cells from the extruded z-planes
+    pts = np.round(pts, 8)
+    pts, ui = np.unique(pts, axis=0, return_index=True)
+    p = p[ui]
 
     if n_sensors is not None:
-        # Split into upper and lower surfaces
-        top_mask = src_pts[:, 1] >= -1e-5
-        bot_mask = ~top_mask
+        # Ensure points taken from the airfoil curve only
+        base = (pts[:, 0] > 0.999) & (np.abs(pts[:, 1]) < 1e-3)
+        pts, p = pts[~base], p[~base]
 
-        top_pts, top_p = src_pts[top_mask], p_vals[top_mask]
-        bot_pts, bot_p = src_pts[bot_mask], p_vals[bot_mask]
+        top = pts[:, 1] >= 0
+        surfaces = [(pts[top], p[top]), (pts[~top], p[~top])]
 
-        # LE nearest mesh point to (0, 0)
-        all_pts, all_p = src_pts, p_vals
-        le_idx = np.argmin(np.sum((all_pts - np.array([0.0, 0.0])) ** 2, axis=1))
-        le_pt, le_p = all_pts[le_idx], all_p[le_idx]
+        # 1 LE point, remainder split across surfaces
+        le = np.argmin(np.sum(pts ** 2, axis=1))
+        chosen_pts, chosen_p = [pts[le]], [p[le]]
 
-        # TE has finite thickness so require 2 points
-        te_top_idx = np.argmin(np.sum((top_pts - np.array([1.0, 0.0])) ** 2, axis=1))
-        te_top_pt, te_top_p = top_pts[te_top_idx], top_p[te_top_idx]
+        n_rem = n_sensors - 1
+        counts = [n_rem - n_rem // 2, n_rem // 2]
 
-        te_bot_idx = np.argmin(np.sum((bot_pts - np.array([1.0, 0.0])) ** 2, axis=1))
-        te_bot_pt, te_bot_p = bot_pts[te_bot_idx], bot_p[te_bot_idx]
+        for (spts, sp), n in zip(surfaces, counts):
+            u = np.linspace(0, 1, n + 1)[1:] ** cluster
+            x_targets = te_x * 0.5 * (1 - np.cos(np.pi * u))
+            for xt in x_targets:
+                i = np.argmin(np.abs(spts[:, 0] - xt))
+                chosen_pts.append(spts[i])
+                chosen_p.append(sp[i])
 
-        # split the remainder between the surfaces
-        n_interior = n_sensors - 2
-        n_top = n_interior // 2
-        n_bot = n_interior - n_top
-
-        beta_top = np.linspace(0, np.pi, n_top + 2)[1:-1]
-        beta_bot = np.linspace(0, np.pi, n_bot + 2)[1:-1]
-
-        LE_WARP = 1.5  # higher means tighter LE clustering
-        beta_top = np.pi * (beta_top / np.pi) ** LE_WARP
-        beta_bot = np.pi * (beta_bot / np.pi) ** LE_WARP
-
-        x_top_target = 0.5 * (1 - np.cos(beta_top))
-        x_bot_target = 0.5 * (1 - np.cos(beta_bot))
-
-        chosen_pts, chosen_p = [le_pt], [le_p]
-
-        for x_target in x_top_target:
-            idx = np.argmin(np.abs(top_pts[:, 0] - x_target))
-            chosen_pts.append(top_pts[idx])
-            chosen_p.append(top_p[idx])
-
-        chosen_pts.append(te_top_pt)
-        chosen_p.append(te_top_p)
-
-        for x_target in x_bot_target:
-            idx = np.argmin(np.abs(bot_pts[:, 0] - x_target))
-            chosen_pts.append(bot_pts[idx])
-            chosen_p.append(bot_p[idx])
-
-        chosen_pts = np.array(chosen_pts)
-        chosen_p = np.array(chosen_p)
-
-        # hold only unique points in case an interior target and LE/TE argmin collided
-        unique_pts, unique_indices = np.unique(chosen_pts, axis=0, return_index=True)
-        src_pts = unique_pts[np.argsort(unique_indices)]
-        p_vals = chosen_p[unique_indices][np.argsort(unique_indices)]
+        pts, p = np.array(chosen_pts), np.array(chosen_p)
+        pts, ui = np.unique(pts, axis=0, return_index=True)
+        p = p[ui]
     else:
-        theta = np.arctan2(src_pts[:, 1], 0.5 - src_pts[:, 0])
+        theta = np.arctan2(pts[:, 1], 0.5 - pts[:, 0])
         order = np.argsort(theta)
-        src_pts = src_pts[order]
-        p_vals = p_vals[order]
+        pts, p = pts[order], p[order]
 
-    x_cfd = torch.tensor(src_pts[:, 0:1], dtype=torch.float32, requires_grad=True).to(device)
-    y_cfd = torch.tensor(src_pts[:, 1:2], dtype=torch.float32, requires_grad=True).to(device)
-    p_cfd = torch.tensor(p_vals, dtype=torch.float32).to(device)
+    x_cfd = torch.tensor(pts[:, 0:1], dtype=torch.float32, requires_grad=True).to(device)
+    y_cfd = torch.tensor(pts[:, 1:2], dtype=torch.float32, requires_grad=True).to(device)
+    p_cfd = torch.tensor(p, dtype=torch.float32).to(device)
 
-    print(f"Loaded {len(p_vals)} exact ground-truth OpenFOAM points for pressure boundary condition.")
-
+    print(f"Loaded {len(p)} unique OpenFOAM points for pressure boundary condition.")
     return x_cfd, y_cfd, p_cfd
 
 
@@ -488,11 +458,11 @@ if __name__ == "__main__":
     train(m=0.0, p=0.0, t=0.12, Re=200.0, use_rejection=True)
 
     # sparse, clustered sampling
-    train(m=0.0, p=0.0, t=0.12, Re=200.0, use_rejection=True, sensors=13)
+    train(m=0.0, p=0.0, t=0.12, Re=200.0, use_rejection=True, sensors=12)
 
     OPENFOAM = "data/openFOAM_3715.vtk"
     OPENFOAM_SURFACE = "data/airfoil_3715.vtk"
 
     train(m=0.02, p=0.4, t=0.12, Re=200.0, use_rejection=True)
 
-    train(m=0.02, p=0.4, t=0.12, Re=200.0, use_rejection=True, sensors=13)
+    train(m=0.02, p=0.4, t=0.12, Re=200.0, use_rejection=True, sensors=12)
