@@ -169,74 +169,61 @@ def tensor_product(spatial_x, spatial_y, param_array):
     return p_flat, x_flat, y_flat
 
 
-def load_wall_pressure_data(alpha_dict, n_sensors=None, tap_method='cosine'):
-    cfd_targets = {}
+def load_wall_pressure_values(vtk_path, n_sensors=None, te_x=0.995, cluster=1.5):
+    mesh = pv.read(vtk_path)
+    pts = mesh.cell_centers().points[:, :2]
+    p = np.asarray(mesh.cell_data['p']).reshape(-1, 1)
 
-    for alpha_deg, vtk_path in alpha_dict.items():
-        if not os.path.exists(vtk_path):
-            raise FileNotFoundError(f"Missing VTK file: {vtk_path}")
+    # Drop duplicate cells from the extruded z-planes
+    pts = np.round(pts, 8)
+    pts, ui = np.unique(pts, axis=0, return_index=True)
+    p = p[ui]
 
-        mesh = pv.read(vtk_path)
-        if 'p' not in mesh.point_data and 'p' in mesh.cell_data:
-            mesh = mesh.cell_data_to_point_data()
+    if n_sensors is not None:
+        base = (pts[:, 0] > 0.999) & (np.abs(pts[:, 1]) < 1e-3)
+        pts, p = pts[~base], p[~base]
 
-        pts = mesh.points[:, :2]
-        p_vals = np.asarray(mesh.point_data['p']).reshape(-1, 1)
+        top = pts[:, 1] >= 0
+        surfaces = [(pts[top], p[top]), (pts[~top], p[~top])]
 
-        # Filter blunt TE base / numerical spikes
-        clean_mask = (pts[:, 0] < 0.99)
-        src_pts = pts[clean_mask]
-        p_vals = p_vals[clean_mask]
+        # 1 LE point, remainder split across surfaces
+        le = np.argmin(np.sum(pts ** 2, axis=1))
+        chosen_pts, chosen_p = [pts[le]], [p[le]]
 
-        if n_sensors is not None:
-            theta = np.arctan2(src_pts[:, 1], 0.5 - src_pts[:, 0])
-            order = np.argsort(theta)
-            src_pts, p_vals = src_pts[order], p_vals[order]
+        n_rem = n_sensors - 1
+        counts = [n_rem - n_rem // 2, n_rem // 2]
 
-            if tap_method == 'linear':
-                idx = np.linspace(0, len(p_vals) - 1, n_sensors, dtype=int)
-                src_pts, p_vals = src_pts[idx], p_vals[idx]
+        for (spts, sp), n in zip(surfaces, counts):
+            u = np.linspace(0, 1, n + 1)[1:] ** cluster
+            x_targets = te_x * 0.5 * (1 - np.cos(np.pi * u))
+            for xt in x_targets:
+                i = np.argmin(np.abs(spts[:, 0] - xt))
+                chosen_pts.append(spts[i])
+                chosen_p.append(sp[i])
 
-            elif tap_method == 'cosine':
-                top_mask = src_pts[:, 1] >= -1e-5
-                bot_mask = src_pts[:, 1] < -1e-5
-                top_pts, top_p = src_pts[top_mask], p_vals[top_mask]
-                bot_pts, bot_p = src_pts[bot_mask], p_vals[bot_mask]
+        pts, p = np.array(chosen_pts), np.array(chosen_p)
+        pts, ui = np.unique(pts, axis=0, return_index=True)
+        p = p[ui]
+    else:
+        theta = np.arctan2(pts[:, 1], 0.5 - pts[:, 0])
+        order = np.argsort(theta)
+        pts, p = pts[order], p[order]
 
-                n_top = n_sensors // 2
-                n_bot = n_sensors - n_top
+    x_cfd = torch.tensor(pts[:, 0:1], dtype=torch.float32, requires_grad=True).to(device)
+    y_cfd = torch.tensor(pts[:, 1:2], dtype=torch.float32, requires_grad=True).to(device)
+    p_cfd = torch.tensor(p, dtype=torch.float32).to(device)
 
-                beta_top = np.linspace(0, np.pi, n_top + 1)[1:]
-                ideal_x_top = 0.5 * (1 - np.cos(beta_top))
-                beta_bot = np.linspace(0, np.pi, n_bot + 1)[:-1]
-                ideal_x_bot = 0.5 * (1 - np.cos(beta_bot))
+    print(f"Loaded {len(p)} unique OpenFOAM points for pressure boundary condition.")
+    return x_cfd, y_cfd, p_cfd
 
-                chosen_pts, chosen_p = [], []
-                for x_target in ideal_x_top:
-                    idx = np.argmin(np.abs(top_pts[:, 0] - x_target))
-                    chosen_pts.append(top_pts[idx]); chosen_p.append(top_p[idx])
-                for x_target in ideal_x_bot:
-                    idx = np.argmin(np.abs(bot_pts[:, 0] - x_target))
-                    chosen_pts.append(bot_pts[idx]); chosen_p.append(bot_p[idx])
-
-                chosen_pts, chosen_p = np.array(chosen_pts), np.array(chosen_p)
-                unique_pts, unique_idx = np.unique(chosen_pts, axis=0, return_index=True)
-                src_pts, p_vals = unique_pts, chosen_p[unique_idx]
-            else:
-                raise ValueError(f"Unknown tap_method '{tap_method}', expected 'linear' or 'cosine'")
-
-        x_clean, y_clean, p_clean = src_pts[:, 0:1], src_pts[:, 1:2], p_vals
-
-        a_rad = np.deg2rad(alpha_deg)
-        a_tensor = torch.full((len(x_clean), 1), a_rad, dtype=torch.float32).to(device)
-        x_tensor = torch.tensor(x_clean, dtype=torch.float32, requires_grad=True).to(device)
-        y_tensor = torch.tensor(y_clean, dtype=torch.float32, requires_grad=True).to(device)
-        p_tensor = torch.tensor(p_clean, dtype=torch.float32).to(device)
-
-        cfd_targets[a_rad] = (a_tensor, x_tensor, y_tensor, p_tensor)
-        print(f"Loaded {len(p_clean)} clean CFD surface points for AoA = {alpha_deg:+.1f}°")
-
-    return cfd_targets
+def load_wall_pressure_data(vtk_files, n_sensors=None, te_x=0.995, cluster=1.5):
+    """Returns {alpha_deg: (alpha_rad, x, y, p)} in the format compute_loss expects."""
+    targets = {}
+    for alpha_deg, path in vtk_files.items():
+        x, y, p = load_wall_pressure_values(path, n_sensors, te_x, cluster)
+        a = torch.full_like(x, float(np.deg2rad(alpha_deg))).detach()
+        targets[alpha_deg] = (a, x, y, p)
+    return targets
 
 class ViscousOperator(nn.Module):
     def __init__(self, alpha_min_deg=-6.0, alpha_max_deg=6.0, Re=200.0,
@@ -486,50 +473,50 @@ def train(m=0.0, p=0.0, t=0.12, Re=200.0, alpha_min_deg=-6.0, alpha_max_deg=6.0)
             print(f"Epoch {epoch:4d} | Avg Loss: {avg_loss:.6f} | LR: {current_lr:.2e} | "
                   f"PDE: {terms['PDE']:.5f} | Data: {terms['Data']:.5f} ")
 
-    print("\nPhase 2: L-BFGS...")
-
-    LBFGS_N = 100_000
-    perm = torch.randperm(a_coloc.shape[0], device=device)[:LBFGS_N]
-    a_fix, x_fix, y_fix = a_coloc[perm], x_coloc[perm], y_coloc[perm]
-
-    # Wall/inlet/slip/outlet losses are first-order at most (cheap) -- use
-    # the full static sets rather than subsampling those too.
-    a_b_full, x_b_full, y_b_full = tensor_product(x_bnd, y_bnd, alphas)
-    a_i_full, x_i_full, y_i_full = tensor_product(x_in, y_in, alphas)
-    a_s_full, x_s_full, y_s_full = tensor_product(x_slip, y_slip, alphas)
-    a_o_full, x_o_full, y_o_full = tensor_product(x_out, y_out, alphas)
-
-    model.eval()
-    res_cont, res_mom_x, res_mom_y = compute_pde_residuals(model, a_fix, x_fix, y_fix)
-    with torch.no_grad():
-        r_mag = torch.sqrt(res_cont.detach() ** 2 + res_mom_x.detach() ** 2 + res_mom_y.detach() ** 2 + 1e-8)
-        frozen_weights = torch.clamp(r_mag / (torch.mean(r_mag) + 1e-8),
-                                     min=RESIDUAL_WEIGHT_MIN, max=RESIDUAL_WEIGHT_MAX)
-    model.train()
-
-    print(f"L-BFGS frozen weight snapshot: min={frozen_weights.min().item():.2f} "
-          f"max={frozen_weights.max().item():.2f} mean={frozen_weights.mean().item():.2f}")
-
-    lbfgs_optim = torch.optim.LBFGS(model.parameters(), lr=0.5, max_iter=100,
-                                    line_search_fn="strong_wolfe")
-
-    def closure():
-        lbfgs_optim.zero_grad()
-        loss, _ = compute_loss(
-            model, a_fix, x_fix, y_fix,
-            a_i_full, x_i_full, y_i_full,
-            a_s_full, x_s_full, y_s_full,
-            a_o_full, x_o_full, y_o_full,
-            a_b_full, x_b_full, y_b_full,
-            cfd_targets=data_targets, fixed_weights=frozen_weights
-        )
-        loss.backward()
-        closure.n_calls += 1
-        return loss
-
-    closure.n_calls = 0
-    lbfgs_optim.step(closure)
-    print(f"LBFGS closure evaluations: {closure.n_calls}")
+    # print("\nPhase 2: L-BFGS...")
+    #
+    # LBFGS_N = 50_000
+    # perm = torch.randperm(a_coloc.shape[0], device=device)[:LBFGS_N]
+    # a_fix, x_fix, y_fix = a_coloc[perm], x_coloc[perm], y_coloc[perm]
+    #
+    # # Wall/inlet/slip/outlet losses are first-order at most (cheap) -- use
+    # # the full static sets rather than subsampling those too.
+    # a_b_full, x_b_full, y_b_full = tensor_product(x_bnd, y_bnd, alphas)
+    # a_i_full, x_i_full, y_i_full = tensor_product(x_in, y_in, alphas)
+    # a_s_full, x_s_full, y_s_full = tensor_product(x_slip, y_slip, alphas)
+    # a_o_full, x_o_full, y_o_full = tensor_product(x_out, y_out, alphas)
+    #
+    # model.eval()
+    # res_cont, res_mom_x, res_mom_y = compute_pde_residuals(model, a_fix, x_fix, y_fix)
+    # with torch.no_grad():
+    #     r_mag = torch.sqrt(res_cont.detach() ** 2 + res_mom_x.detach() ** 2 + res_mom_y.detach() ** 2 + 1e-8)
+    #     frozen_weights = torch.clamp(r_mag / (torch.mean(r_mag) + 1e-8),
+    #                                  min=RESIDUAL_WEIGHT_MIN, max=RESIDUAL_WEIGHT_MAX)
+    # model.train()
+    #
+    # print(f"L-BFGS frozen weight snapshot: min={frozen_weights.min().item():.2f} "
+    #       f"max={frozen_weights.max().item():.2f} mean={frozen_weights.mean().item():.2f}")
+    #
+    # lbfgs_optim = torch.optim.LBFGS(model.parameters(), lr=0.5, max_iter=100,
+    #                                 line_search_fn="strong_wolfe")
+    #
+    # def closure():
+    #     lbfgs_optim.zero_grad()
+    #     loss, _ = compute_loss(
+    #         model, a_fix, x_fix, y_fix,
+    #         a_i_full, x_i_full, y_i_full,
+    #         a_s_full, x_s_full, y_s_full,
+    #         a_o_full, x_o_full, y_o_full,
+    #         a_b_full, x_b_full, y_b_full,
+    #         cfd_targets=data_targets, fixed_weights=frozen_weights
+    #     )
+    #     loss.backward()
+    #     closure.n_calls += 1
+    #     return loss
+    #
+    # closure.n_calls = 0
+    # lbfgs_optim.step(closure)
+    # print(f"LBFGS closure evaluations: {closure.n_calls}")
 
     os.makedirs('data', exist_ok=True)
     torch.save(model.state_dict(), f'data/operator_minibatch_{tag}.pth')
