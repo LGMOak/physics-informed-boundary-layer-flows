@@ -1,0 +1,4 @@
+Training on: cuda
+Running L-BFGS on: cuda
+Loaded Adam checkpoint: data/operator_minibatch_0012.pth
+Generating 15000 collocation points per alpha...
