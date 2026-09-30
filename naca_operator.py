@@ -179,10 +179,10 @@ def load_wall_pressure_values(vtk_path, n_sensors=None, te_x=0.995, cluster=1.5)
     pts, ui = np.unique(pts, axis=0, return_index=True)
     p = p[ui]
 
-    if n_sensors is not None:
-        base = (pts[:, 0] > 0.999) & (np.abs(pts[:, 1]) < 1e-3)
-        pts, p = pts[~base], p[~base]
+    base = (pts[:, 0] > 0.999) & (np.abs(pts[:, 1]) < 1e-3)
+    pts, p = pts[~base], p[~base]
 
+    if n_sensors is not None:
         top = pts[:, 1] >= 0
         surfaces = [(pts[top], p[top]), (pts[~top], p[~top])]
 
@@ -227,7 +227,7 @@ def load_wall_pressure_data(vtk_files, n_sensors=None, te_x=0.995, cluster=1.5):
 
 class ViscousOperator(nn.Module):
     def __init__(self, alpha_min_deg=-6.0, alpha_max_deg=6.0, Re=200.0,
-                 trunk_dim=128, branch_dim=32, p_dim=48, trunk_layers=8):
+                 trunk_dim=128, branch_dim=32, p_dim=128, trunk_layers=8):
         super().__init__()
         self.phi = nn.Tanh()
 

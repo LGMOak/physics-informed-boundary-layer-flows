@@ -13,48 +13,49 @@ Point budget
   outlet      :     4,557  (  1.1% of collocation)
   boundary/collocation ratio: 0.15  (aim for ~0.2-0.3)
 
-Residual magnitude: mean=1.150e-02  max=2.187e+01
-n_chunks=8: initial loss 0.005514, peak memory 16.2 GB
+Residual magnitude: mean=1.185e-02  max=1.884e+01
+n_chunks=8: initial loss 0.005380, peak memory 16.2 GB
 
 Round 1/5
-  eval   10 | loss 0.005440
-  eval   20 | loss 0.005299
-  eval   30 | loss 0.005156
-  eval   40 | loss 0.005076
-Round 1 loss: 0.005059 (peak 16.3 GB, 45 evals)
+  eval   10 | loss 0.005251
+  eval   20 | loss 0.005084
+  eval   30 | loss 0.005027
+  eval   40 | loss 0.004986
+Round 1 loss: 0.004974 (peak 16.3 GB, 44 evals)
   saved improved model to data/operator_lbfgs_0012.pth
 
 Round 2/5
-  eval   50 | loss 0.005035
-  eval   60 | loss 0.004964
-  eval   70 | loss 0.004899
-  eval   80 | loss 0.004865
-Round 2 loss: 0.004849 (peak 16.3 GB, 87 evals)
+  eval   50 | loss 0.004953
+  eval   60 | loss 0.004920
+  eval   70 | loss 0.004888
+  eval   80 | loss 0.004866
+Round 2 loss: 0.004854 (peak 16.3 GB, 88 evals)
   saved improved model to data/operator_lbfgs_0012.pth
 
 Round 3/5
-  eval   90 | loss 0.004845
-  eval  100 | loss 0.004820
-  eval  110 | loss 0.004803
-  eval  120 | loss 0.004791
-  eval  130 | loss 0.004783
-Round 3 loss: 0.004783 (peak 16.3 GB, 130 evals)
+  eval   90 | loss 0.004854
+  eval  100 | loss 0.004839
+  eval  110 | loss 0.004829
+  eval  120 | loss 0.004820
+  eval  130 | loss 0.004814
+Round 3 loss: 0.004813 (peak 16.3 GB, 133 evals)
   saved improved model to data/operator_lbfgs_0012.pth
 
 Round 4/5
-  eval  140 | loss 0.004773
-  eval  150 | loss 0.004764
-  eval  160 | loss 0.004758
-  eval  170 | loss 0.004752
-Round 4 loss: 0.004752 (peak 16.3 GB, 172 evals)
+  eval  140 | loss 0.004809
+  eval  150 | loss 0.004804
+  eval  160 | loss 0.004800
+  eval  170 | loss 0.004797
+Round 4 loss: 0.004793 (peak 16.3 GB, 178 evals)
   saved improved model to data/operator_lbfgs_0012.pth
 
 Round 5/5
-  eval  180 | loss 0.004748
-  eval  190 | loss 0.004743
-  eval  200 | loss 0.004739
-  eval  210 | loss 0.004735
-Round 5 loss: 0.004733 (peak 16.3 GB, 218 evals)
+  eval  180 | loss 0.004793
+  eval  190 | loss 0.004789
+  eval  200 | loss 0.004785
+  eval  210 | loss 0.004781
+  eval  220 | loss 0.004778
+Round 5 loss: 0.004777 (peak 16.3 GB, 223 evals)
   saved improved model to data/operator_lbfgs_0012.pth
 
-Done. Best loss 0.004733. Model at data/operator_lbfgs_0012.pth
+Done. Best loss 0.004777. Model at data/operator_lbfgs_0012.pth
