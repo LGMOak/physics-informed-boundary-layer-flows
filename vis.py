@@ -11,10 +11,11 @@ from naca_pinn import ViscousPINN, generate_naca_polygon, load_wall_pressure_val
 FIGURES_DIR = "figures"
 os.makedirs(FIGURES_DIR, exist_ok=True)
 
-# Define the models we want to compare based on your naca_pinn_4.py runs
+# 1. Added Unsupervised and updated Sparse to 13
 RUN_CONFIGS = {
+    "Unsupervised": "unsupervised_coverage",
+    "Sparse Coverage": "sparse_13_coverage",
     "Full Coverage": "full_coverage",
-    "Sparse Coverage": "sparse_12_coverage",
 }
 
 FIELD_LABELS = ["u", "v", "p"]
@@ -24,9 +25,9 @@ def run_tag(m, p, t, Re, suffix):
     tag = f"{int(m * 100)}{int(p * 10)}{int(t * 100):02d}"
     return f"{tag}_Re{int(Re)}_{suffix}"
 
+
 def evaluate_pinn_vs_foam(vtk_path, model_path, Re, m, p, t, resolution=250,
                           x_range=(-2.0, 5.0), y_range=(-3.0, 3.0)):
-    """Interpolates OpenFOAM data and evaluates the PINN on a shared grid."""
     mesh = pv.read(vtk_path)
     centers = mesh.cell_centers().points
     x_foam, y_foam = centers[:, 0], centers[:, 1]
@@ -84,7 +85,7 @@ def evaluate_pinn_vs_foam(vtk_path, model_path, Re, m, p, t, resolution=250,
     return {
         'X': X, 'Y': Y,
         'foam': foam_grids, 'pinn': pinn_grids, 'err': err_grids,
-        'rmse': rmse, 'nrmse': nrmse_vals, 'linf': linf,  # Return it here
+        'rmse': rmse, 'nrmse': nrmse_vals, 'linf': linf,
         'airfoil_poly': airfoil_poly,
     }
 
@@ -134,15 +135,10 @@ def plot_field_comparison(result, label, file_suffix, m, p, t, Re):
     out_path = f"{FIGURES_DIR}/foam_vs_pinn_{run_tag(m, p, t, Re, file_suffix)}.png"
     plt.tight_layout()
     plt.savefig(out_path, dpi=150, bbox_inches='tight')
-    print(f"Saved {out_path}")
     plt.close(fig)
 
 
 def plot_sensor_placement_grid(vtk_path, configs, m=0.0, p=0.0, t=0.12, suffix="0012"):
-    """Side-by-side comparison of tap layouts on one figure.
-    configs: list of (label, n_sensors) tuples, e.g.
-        [("Full CFD", None), ("Sparse, Clustered", 12)]
-    """
     xb, yb, _ = generate_naca_polygon(num_points=600, m=m, p=p, t=t)
     xb_plot = np.append(xb.cpu().numpy().flatten(), xb.cpu().numpy().flatten()[0])
     yb_plot = np.append(yb.cpu().numpy().flatten(), yb.cpu().numpy().flatten()[0])
@@ -152,23 +148,24 @@ def plot_sensor_placement_grid(vtk_path, configs, m=0.0, p=0.0, t=0.12, suffix="
         axes = [axes]
 
     for ax, (label, n_sensors) in zip(axes, configs):
-        x_cfd, y_cfd, _ = load_wall_pressure_values(vtk_path, n_sensors=n_sensors)
-        x_sensors = x_cfd.detach().cpu().numpy()
-        y_sensors = y_cfd.detach().cpu().numpy()
+        if n_sensors == 0:
+            x_sensors, y_sensors = [], []
+        else:
+            x_cfd, y_cfd, _ = load_wall_pressure_values(vtk_path, n_sensors=n_sensors)
+            x_sensors = x_cfd.detach().cpu().numpy()
+            y_sensors = y_cfd.detach().cpu().numpy()
 
         ax.plot(xb_plot, yb_plot, 'k-', linewidth=1.5)
-        ax.scatter(x_sensors, y_sensors, color='red', s=50, zorder=5)
+        if len(x_sensors) > 0:
+            ax.scatter(x_sensors, y_sensors, color='red', s=50, zorder=5)
         ax.set_title(f"{label}\n(n={len(x_sensors)})", fontsize=11)
         ax.set_xlabel("x/c")
-        # ax.axis('equal')
         ax.grid(True, alpha=0.3)
 
     axes[0].set_ylabel("y")
-
     out_path = f"{FIGURES_DIR}/sensor_placement_comparison_{suffix}.png"
     plt.tight_layout()
     plt.savefig(out_path, dpi=150, bbox_inches='tight')
-    print(f"Saved {out_path}")
     plt.close(fig)
 
 
@@ -194,20 +191,22 @@ def plot_nrmse_summary(nrmse_data, suffix="0012"):
     out_path = f"{FIGURES_DIR}/nrmse_hybrid_summary_{suffix}.png"
     plt.tight_layout()
     plt.savefig(out_path, dpi=150, bbox_inches='tight')
-    print(f"Saved {out_path}")
     plt.close(fig)
 
 
 def plot_surface_cp(surface_vtk_path, model_paths, Re=200.0, suffix="0012"):
     mesh = pv.read(surface_vtk_path)
-    centers = mesh.cell_centers().points
-    p_cell = np.asarray(mesh.cell_data['p'])
+    centers = np.round(mesh.cell_centers().points[:, :2], 8)
+    p_cell = np.asarray(mesh.cell_data['p']).reshape(-1)
 
-    # Retain the chordwise skin, omitting the base cap faces
-    skin_mask = centers[:, 0] < 0.995
+    centers, ui = np.unique(centers, axis=0, return_index=True)
+    p_cell = p_cell[ui]
+
+    # 2. Mask the trailing edge exactly like the training script
+    skin_mask = centers[:, 0] < 0.99
     x_skin = centers[skin_mask, 0]
     y_skin = centers[skin_mask, 1]
-    cp_foam = p_cell[skin_mask] / 0.5  # U_inf = 1.0 -> 0.5 * U^2 = 0.5
+    cp_foam = p_cell[skin_mask] / 0.5
 
     top_mask = y_skin >= 0
     bot_mask = ~top_mask
@@ -223,6 +222,8 @@ def plot_surface_cp(surface_vtk_path, model_paths, Re=200.0, suffix="0012"):
     ax.plot(x_bot, cp_foam_bot, 'k--', linewidth=2.5, label="OpenFOAM (Lower)")
 
     colors = ['tab:blue', 'tab:orange', 'tab:green']
+    cp_rmses = {}
+
     for idx, (label, model_path) in enumerate(model_paths.items()):
         if not os.path.exists(model_path):
             continue
@@ -239,6 +240,10 @@ def plot_surface_cp(surface_vtk_path, model_paths, Re=200.0, suffix="0012"):
         cp_pinn_top = (p_top.cpu().numpy().flatten()) / 0.5
         cp_pinn_bot = (p_bot.cpu().numpy().flatten()) / 0.5
 
+        # 3. Calculate exact Cp RMSE
+        err_sq = np.concatenate(((cp_foam_top - cp_pinn_top) ** 2, (cp_foam_bot - cp_pinn_bot) ** 2))
+        cp_rmses[label] = np.sqrt(np.mean(err_sq))
+
         ax.plot(x_top, cp_pinn_top, color=colors[idx % len(colors)], label=f"{label} (Upper)")
         ax.plot(x_bot, cp_pinn_bot, color=colors[idx % len(colors)], linestyle='--')
 
@@ -250,10 +255,14 @@ def plot_surface_cp(surface_vtk_path, model_paths, Re=200.0, suffix="0012"):
     plt.savefig(f"{FIGURES_DIR}/cp_hybrid_comparison_{suffix}.png", dpi=200, bbox_inches='tight')
     plt.close(fig)
 
+    return cp_rmses
+
 
 def compare_all_methods(vtk_path, surface_vtk_path, m=0.0, p=0.0, t=0.12, Re=200.0, resolution=200, suffix="0012"):
     nrmse_data = {}
     valid_model_paths = {}
+
+    print(f"\n{'=' * 50}\nEvaluating NACA {suffix}\n{'=' * 50}")
 
     for label, config_suffix in RUN_CONFIGS.items():
         tag = run_tag(m, p, t, Re, config_suffix)
@@ -263,68 +272,71 @@ def compare_all_methods(vtk_path, surface_vtk_path, m=0.0, p=0.0, t=0.12, Re=200
             print(f"Skipping {label}: {model_path} not found.")
             continue
 
-        print(f"\nEvaluating {label}...")
         result = evaluate_pinn_vs_foam(vtk_path, model_path, Re, m, p, t, resolution)
-        print(f"  RMSE  u: {result['rmse']['u']:.4f}   v: {result['rmse']['v']:.4f}   p: {result['rmse']['p']:.4f}")
-        print(f"  NRMSE u: {result['nrmse']['u']:.4%}   v: {result['nrmse']['v']:.4%}   p: {result['nrmse']['p']:.4%}")
-        print(f"  L-inf u: {result['linf']['u']:.4f}   v: {result['linf']['v']:.4f}   p: {result['linf']['p']:.4f}")
-
         plot_field_comparison(result, label, config_suffix, m, p, t, Re)
+
         nrmse_data[label] = result['nrmse']
         valid_model_paths[label] = model_path
+
+    cp_rmses = {}
+    if valid_model_paths:
+        cp_rmses = plot_surface_cp(surface_vtk_path, valid_model_paths, Re=Re, suffix=suffix)
 
     if nrmse_data:
         plot_nrmse_summary(nrmse_data, suffix=suffix)
 
-    if valid_model_paths:
-        plot_surface_cp(surface_vtk_path, valid_model_paths, Re=Re, suffix=suffix)
+    # 4. Print unified statistical table for thesis
+    print(f"\n--- Final Statistics Table (NACA {suffix}) ---")
+    print(f"{'Method':<18} | {'u NRMSE':<10} | {'v NRMSE':<10} | {'p NRMSE':<10} | {'Cp RMSE':<10}")
+    print("-" * 65)
+    for label in valid_model_paths.keys():
+        u_err = f"{nrmse_data[label]['u'] * 100:.2f}%"
+        v_err = f"{nrmse_data[label]['v'] * 100:.2f}%"
+        p_err = f"{nrmse_data[label]['p'] * 100:.2f}%"
+        cp_err = f"{cp_rmses.get(label, np.nan):.4f}"
+        print(f"{label:<18} | {u_err:<10} | {v_err:<10} | {p_err:<10} | {cp_err:<10}")
 
 
 if __name__ == "__main__":
-    VTK_FILE = "data/openFOAM_3497.vtk"
-    SURFACE_VTK = "data/airfoil_3497.vtk"
+    VTK_FILE_0012 = "data/openFOAM_3497.vtk"
+    SURFACE_VTK_0012 = "data/airfoil_3497.vtk"
 
-    # mesh = pv.read(SURFACE_VTK)
-    # pts = mesh.points
-    # near_te = pts[:, 0] > 0.995
-    # print(pts[near_te][:, :2])  # look at the x,y spread
-
-    # Sanity-check the tap layout before/after training
     plot_sensor_placement_grid(
-        SURFACE_VTK,
+        SURFACE_VTK_0012,
         configs=[
+            ("Unsupervised", 0),
+            ("Sparse Coverage", 13),
             ("Full Coverage", None),
-            ("Sparse Coverage", 12),
         ],
         suffix="0012"
     )
 
     compare_all_methods(
-        vtk_path=VTK_FILE,
-        surface_vtk_path=SURFACE_VTK,
+        vtk_path=VTK_FILE_0012,
+        surface_vtk_path=SURFACE_VTK_0012,
         m=0.0, p=0.0, t=0.12,
         Re=200.0,
         resolution=250,
         suffix="0012"
     )
 
-    VTK_FILE = "data/openFOAM_3715.vtk"
-    SURFACE_VTK = "data/airfoil_3715.vtk"
+    VTK_FILE_2412 = "data/openFOAM_3715.vtk"
+    SURFACE_VTK_2412 = "data/airfoil_3715.vtk"
 
-    # Sanity-check the tap layout before/after training
     plot_sensor_placement_grid(
-        SURFACE_VTK,
+        SURFACE_VTK_2412,
         configs=[
+            ("Unsupervised", 0),
+            ("Sparse Coverage", 13),
             ("Full Coverage", None),
-            ("Sparse Coverage", 12),
         ],
         m=0.02, p=0.4, t=0.12,
-        suffix = "2412"
+        suffix="2412"
     )
 
     compare_all_methods(
-        vtk_path=VTK_FILE,
-        surface_vtk_path=SURFACE_VTK,
+        vtk_path=VTK_FILE_2412,
+        surface_vtk_path=SURFACE_VTK_2412,
         m=0.02, p=0.4, t=0.12,
         Re=200.0,
         resolution=250,
