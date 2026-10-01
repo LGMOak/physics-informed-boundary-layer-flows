@@ -1,344 +1,346 @@
+"""
+vis.py - evaluation figures for the viscous NACA PINN (unsupervised vs sparse vs full wall-pressure supervision).
+
+Per airfoil this produces five figures in FIGURES_DIR:
+  1. sensors      where the wall-pressure sensors sit for each run
+  2. fields_*     OpenFOAM vs PINN vs error for u, v, p (one figure per run; sanity check)
+  3. cp           surface Cp and the Cp error along the chord (the main evidence)
+  4. summary      p NRMSE at three zoom levels: global field -> near-wall band -> surface
+  5. error_wall   RMS pressure error vs distance from the body (shows WHERE the error lives)
+
+The argument these support: a global NRMSE is dominated by freestream cells that are trivially right,
+so the unsupervised net looks fine globally but is clearly worse at the surface.
+
+To edit: change the SETTINGS block, or add/remove an entry in AIRFOILS / RUNS.
+"""
 import os
-import torch
+
+import matplotlib.pyplot as plt
 import numpy as np
 import pyvista as pv
-import matplotlib.pyplot as plt
-from scipy.interpolate import griddata
 import shapely
+import torch
+from scipy.interpolate import griddata
 
 from naca_pinn import ViscousPINN, generate_naca_polygon, load_wall_pressure_values, device
 
+# ----------------------------------------------------------------------------------------------
+# SETTINGS
+# ----------------------------------------------------------------------------------------------
+RE = 200.0
+N_SPARSE = 13            # sparse sensor count; must match the trained checkpoints (sparse_<N>)
 FIGURES_DIR = "figures"
-os.makedirs(FIGURES_DIR, exist_ok=True)
+RESOLUTION = 250         # evaluation grid is RESOLUTION x RESOLUTION
+X_RANGE, Y_RANGE = (-2.0, 5.0), (-3.0, 3.0)
+NEAR_WALL = 0.15         # "near-wall band" = cells within this distance (in chords) of the body
+TE_CUTOFF = 0.99         # surface cells beyond this x/c (trailing-edge base) are ignored
+Q_INF = 0.5              # dynamic pressure 0.5*rho*U^2 with rho = U = 1, so Cp = p / Q_INF
 
-# 1. Added Unsupervised and updated Sparse to 13
-RUN_CONFIGS = {
-    "Unsupervised": "unsupervised_coverage",
-    "Sparse Coverage": "sparse_13_coverage",
-    "Full Coverage": "full_coverage",
+AIRFOILS = {
+    "0012": dict(m=0.0,  p=0.0, t=0.12, field="data/openFOAM_3497.vtk", surface="data/airfoil_3497.vtk"),
+    "2412": dict(m=0.02, p=0.4, t=0.12, field="data/openFOAM_3715.vtk", surface="data/airfoil_3715.vtk"),
 }
 
-FIELD_LABELS = ["u", "v", "p"]
+# label -> (checkpoint suffix, number of sensors; 0 = unsupervised, None = full coverage)
+RUNS = {
+    "Unsupervised": ("unsupervised", 0),
+    f"Sparse ({N_SPARSE})": (f"sparse_{N_SPARSE}", N_SPARSE),
+    "Full": ("full", None),
+}
+COLOURS = dict(zip(RUNS, ["tab:red", "tab:orange", "tab:blue"]))
+
+FIELDS = ["u", "v", "p"]
+REGIONS = ["Global field", "Near-wall band", "Surface (Cp)"]
+
+os.makedirs(FIGURES_DIR, exist_ok=True)
 
 
-def run_tag(m, p, t, Re, suffix):
-    tag = f"{int(m * 100)}{int(p * 10)}{int(t * 100):02d}"
-    return f"{tag}_Re{int(Re)}_{suffix}"
+# ----------------------------------------------------------------------------------------------
+# SMALL HELPERS
+# ----------------------------------------------------------------------------------------------
+def checkpoint_path(cfg, suffix):
+    tag = f"{int(cfg['m'] * 100)}{int(cfg['p'] * 10)}{int(cfg['t'] * 100):02d}"
+    return f"data/viscous_pinn_{tag}_Re{int(RE)}_{suffix}_coverage.pth"
 
 
-def evaluate_pinn_vs_foam(vtk_path, model_path, Re, m, p, t, resolution=250,
-                          x_range=(-2.0, 5.0), y_range=(-3.0, 3.0)):
-    mesh = pv.read(vtk_path)
-    centers = mesh.cell_centers().points
-    x_foam, y_foam = centers[:, 0], centers[:, 1]
-
-    U_foam = mesh.cell_data['U']
-    u_foam_data, v_foam_data = U_foam[:, 0], U_foam[:, 1]
-    p_foam_data = mesh.cell_data['p']
-
-    model = ViscousPINN(Re=Re).to(device)
-    model.load_state_dict(torch.load(model_path, map_location=device))
+def load_model(path):
+    model = ViscousPINN(Re=RE).to(device)
+    model.load_state_dict(torch.load(path, map_location=device))
     model.eval()
+    return model
 
-    x_grid = np.linspace(*x_range, resolution)
-    y_grid = np.linspace(*y_range, resolution)
-    X, Y = np.meshgrid(x_grid, y_grid)
 
-    points = np.column_stack((x_foam, y_foam))
-    foam_grids = {
-        'u': griddata(points, u_foam_data, (X, Y), method='linear'),
-        'v': griddata(points, v_foam_data, (X, Y), method='linear'),
-        'p': griddata(points, p_foam_data, (X, Y), method='linear'),
-    }
-
-    x_flat, y_flat = X.flatten(), Y.flatten()
-    x_t = torch.tensor(x_flat, dtype=torch.float32).view(-1, 1).to(device)
-    y_t = torch.tensor(y_flat, dtype=torch.float32).view(-1, 1).to(device)
-
+def predict(model, x, y):
+    """numpy x, y (any shape, flattened) -> dict of flat numpy arrays {'u','v','p'}."""
+    to_t = lambda a: torch.tensor(np.ravel(a), dtype=torch.float32).view(-1, 1).to(device)
     with torch.no_grad():
-        u_pinn, v_pinn, p_pinn = model(x_t, y_t)
+        u, v, p = model(to_t(x), to_t(y))
+    return {"u": u.cpu().numpy().ravel(), "v": v.cpu().numpy().ravel(), "p": p.cpu().numpy().ravel()}
 
-    pinn_grids = {
-        'u': u_pinn.cpu().numpy().reshape(X.shape),
-        'v': v_pinn.cpu().numpy().reshape(X.shape),
-        'p': p_pinn.cpu().numpy().reshape(X.shape),
+
+def nrmse(truth, pred, mask=None):
+    """RMSE divided by the range of the truth, over valid (non-NaN, optionally masked) points."""
+    valid = ~np.isnan(truth) & ~np.isnan(pred)
+    if mask is not None:
+        valid &= mask
+    if not valid.any():
+        return np.nan
+    rng = truth[valid].max() - truth[valid].min()
+    return np.sqrt(np.mean((truth[valid] - pred[valid]) ** 2)) / rng if rng > 0 else np.nan
+
+
+# ----------------------------------------------------------------------------------------------
+# REFERENCE DATA (OpenFOAM) - built once per airfoil, shared by every run
+# ----------------------------------------------------------------------------------------------
+def build_field_reference(cfg):
+    """OpenFOAM u, v, p interpolated onto a regular grid, plus geometry masks."""
+    mesh = pv.read(cfg["field"])
+    pts = mesh.cell_centers().points[:, :2]
+    U = mesh.cell_data["U"]
+    data = {"u": U[:, 0], "v": U[:, 1], "p": np.asarray(mesh.cell_data["p"])}
+
+    X, Y = np.meshgrid(np.linspace(*X_RANGE, RESOLUTION), np.linspace(*Y_RANGE, RESOLUTION))
+    foam = {f: griddata(pts, data[f], (X, Y), method="linear") for f in FIELDS}
+
+    _, _, poly = generate_naca_polygon(num_points=600, m=cfg["m"], p=cfg["p"], t=cfg["t"])
+    grid_pts = shapely.points(X.ravel(), Y.ravel())
+    inside = shapely.contains(poly, grid_pts).reshape(X.shape)
+    dist = shapely.distance(poly, grid_pts).reshape(X.shape)   # distance from the body surface
+    for g in foam.values():
+        g[inside] = np.nan                                      # blank the airfoil interior
+
+    return dict(X=X, Y=Y, foam=foam, poly=poly, inside=inside, dist=dist)
+
+
+def build_surface_reference(cfg):
+    """OpenFOAM surface Cp, split into upper/lower and sorted by x."""
+    mesh = pv.read(cfg["surface"])
+    xy = np.round(mesh.cell_centers().points[:, :2], 8)
+    p = np.asarray(mesh.cell_data["p"]).ravel()
+    xy, ui = np.unique(xy, axis=0, return_index=True)   # drop duplicate (extruded) cells
+    p = p[ui]
+
+    keep = xy[:, 0] < TE_CUTOFF
+    xy, p = xy[keep], p[keep]
+
+    surf = {}
+    for side, mask in (("top", xy[:, 1] >= 0), ("bot", xy[:, 1] < 0)):
+        order = np.argsort(xy[mask, 0])
+        surf[f"x_{side}"] = xy[mask, 0][order]
+        surf[f"y_{side}"] = xy[mask, 1][order]
+        surf[f"cp_{side}"] = p[mask][order] / Q_INF
+    return surf
+
+
+# ----------------------------------------------------------------------------------------------
+# EVALUATION OF ONE RUN
+# ----------------------------------------------------------------------------------------------
+def evaluate_run(model, field_ref, surf_ref):
+    """Returns predicted grids, error grids, Cp curves and the three headline p-NRMSE numbers."""
+    X, foam = field_ref["X"], field_ref["foam"]
+    out = predict(model, X, field_ref["Y"])
+    pred = {f: out[f].reshape(X.shape) for f in FIELDS}
+    for g in pred.values():
+        g[field_ref["inside"]] = np.nan
+    err = {f: np.abs(foam[f] - pred[f]) for f in FIELDS}
+
+    near_wall = field_ref["dist"] < NEAR_WALL
+
+    # surface Cp
+    cp_pred = {}
+    for side in ("top", "bot"):
+        cp_pred[side] = predict(model, surf_ref[f"x_{side}"], surf_ref[f"y_{side}"])["p"] / Q_INF
+    cp_foam_all = np.concatenate([surf_ref["cp_top"], surf_ref["cp_bot"]])
+    cp_pred_all = np.concatenate([cp_pred["top"], cp_pred["bot"]])
+    cp_rmse = np.sqrt(np.mean((cp_foam_all - cp_pred_all) ** 2))
+
+    metrics = {
+        "Global field": nrmse(foam["p"], pred["p"]),
+        "Near-wall band": nrmse(foam["p"], pred["p"], near_wall),
+        "Surface (Cp)": cp_rmse / np.ptp(cp_foam_all),
+        "Cp RMSE": cp_rmse,
     }
-
-    _, _, airfoil_poly = generate_naca_polygon(num_points=600, m=m, p=p, t=t)
-    test_points = shapely.points(x_flat, y_flat)
-    is_inside = shapely.contains(airfoil_poly, test_points).reshape(X.shape)
-
-    for grid in list(foam_grids.values()) + list(pinn_grids.values()):
-        grid[is_inside] = np.nan
-
-    def nrmse(foam_grid, pinn_grid):
-        valid = ~np.isnan(foam_grid) & ~np.isnan(pinn_grid)
-        rmse = np.sqrt(np.mean((foam_grid[valid] - pinn_grid[valid]) ** 2))
-        val_range = np.max(foam_grid[valid]) - np.min(foam_grid[valid])
-        return rmse / val_range if val_range > 0 else np.nan
-
-    err_grids = {f: np.abs(foam_grids[f] - pinn_grids[f]) for f in FIELD_LABELS}
-    rmse = {f: np.sqrt(np.nanmean(err_grids[f] ** 2)) for f in FIELD_LABELS}
-    nrmse_vals = {f: nrmse(foam_grids[f], pinn_grids[f]) for f in FIELD_LABELS}
-    linf = {f: np.nanmax(err_grids[f]) for f in FIELD_LABELS}
-
-    return {
-        'X': X, 'Y': Y,
-        'foam': foam_grids, 'pinn': pinn_grids, 'err': err_grids,
-        'rmse': rmse, 'nrmse': nrmse_vals, 'linf': linf,
-        'airfoil_poly': airfoil_poly,
-    }
+    return dict(pred=pred, err=err, cp=cp_pred, metrics=metrics)
 
 
-def plot_field_comparison(result, label, file_suffix, m, p, t, Re):
-    X, Y = result['X'], result['Y']
-    airfoil_poly = result['airfoil_poly']
-    poly_x, poly_y = airfoil_poly.exterior.xy
+# ----------------------------------------------------------------------------------------------
+# FIGURES
+# ----------------------------------------------------------------------------------------------
+def plot_sensors(cfg, name):
+    xb, yb, _ = generate_naca_polygon(num_points=600, m=cfg["m"], p=cfg["p"], t=cfg["t"])
+    xb, yb = xb.cpu().numpy().ravel(), yb.cpu().numpy().ravel()
+    xb, yb = np.append(xb, xb[0]), np.append(yb, yb[0])
 
-    field_meta = [
-        ('u', 'Streamwise Velocity (u)', 'RdYlBu_r'),
-        ('v', 'Transverse Velocity (v)', 'RdBu_r'),
-        ('p', 'Pressure (p)', 'coolwarm'),
-    ]
+    fig, axes = plt.subplots(1, len(RUNS), figsize=(5 * len(RUNS), 3), sharey=True, constrained_layout=True)
+    for ax, (label, (_, n_sensors)) in zip(axes, RUNS.items()):
+        ax.plot(xb, yb, "k-", lw=1.5)
+        n = 0
+        if n_sensors != 0:
+            x_s, y_s, _ = load_wall_pressure_values(cfg["surface"], n_sensors=n_sensors)
+            x_s, y_s = x_s.detach().cpu().numpy(), y_s.detach().cpu().numpy()
+            ax.scatter(x_s, y_s, color="red", s=25, zorder=5)
+            n = len(x_s)
+        ax.set_title(f"{label}\n(n = {n})")
+        ax.set_xlabel("$x/c$")
+        ax.grid(alpha=0.3)
+    axes[0].set_ylabel("$y$")
+    fig.savefig(f"{FIGURES_DIR}/{name}_sensors.png", dpi=150, bbox_inches="tight")
+    plt.close(fig)
 
-    fig, axes = plt.subplots(3, 3, figsize=(15, 12), sharex=True, sharey=True)
-    for ax, col in zip(axes[0], ['OpenFOAM (Truth)', 'PINN (Prediction)', 'Absolute Error']):
-        ax.set_title(col, fontsize=14, fontweight='bold')
 
-    for i, (key, title, cmap) in enumerate(field_meta):
-        foam, pinn, err = result['foam'][key], result['pinn'][key], result['err'][key]
-        vmin, vmax = np.nanmin([foam, pinn]), np.nanmax([foam, pinn])
+FIELD_META = [
+    ("u", "Streamwise velocity $u$", "RdYlBu_r"),
+    ("v", "Transverse velocity $v$", "RdBu_r"),
+    ("p", "Pressure $p$", "coolwarm"),
+]
+
+
+def plot_fields(field_ref, res, label, suffix, name):
+    """3x3 grid: rows = u, v, p; columns = OpenFOAM, PINN, absolute error."""
+    X, Y = field_ref["X"], field_ref["Y"]
+    px, py = field_ref["poly"].exterior.xy
+
+    fig, axes = plt.subplots(3, 3, figsize=(15, 12), sharex=True, sharey=True, constrained_layout=True)
+    for ax, col in zip(axes[0], ["OpenFOAM (truth)", "PINN", "Absolute error"]):
+        ax.set_title(col, fontsize=14, fontweight="bold")
+
+    for i, (key, title, cmap) in enumerate(FIELD_META):
+        foam, pred, err = field_ref["foam"][key], res["pred"][key], res["err"][key]
+        vmin, vmax = np.nanmin([foam, pred]), np.nanmax([foam, pred])
 
         axes[i, 0].contourf(X, Y, foam, levels=50, cmap=cmap, vmin=vmin, vmax=vmax)
-        axes[i, 0].set_ylabel(title + '\n$y$', fontsize=12)
+        cf = axes[i, 1].contourf(X, Y, pred, levels=50, cmap=cmap, vmin=vmin, vmax=vmax)
+        fig.colorbar(cf, ax=axes[i, :2], shrink=0.8)
+        ce = axes[i, 2].contourf(X, Y, err, levels=50, cmap="inferno")
+        fig.colorbar(ce, ax=axes[i, 2], shrink=0.8, label="Abs. error")
 
-        cf1 = axes[i, 1].contourf(X, Y, pinn, levels=50, cmap=cmap, vmin=vmin, vmax=vmax)
-        fig.colorbar(cf1, ax=axes[i, :2], location='right', shrink=0.8)
+        axes[i, 0].set_ylabel(title + "\n$y$", fontsize=12)
+        for ax in axes[i]:
+            ax.fill(px, py, color="white")
+            ax.plot(px, py, "k-", lw=1.2)
+            ax.set_aspect("equal")
 
-        cf2 = axes[i, 2].contourf(X, Y, err, levels=50, cmap='inferno')
-        fig.colorbar(cf2, ax=axes[i, 2], location='right', shrink=0.8, label='Abs. Error')
-
-        for j in range(3):
-            axes[i, j].plot(poly_x, poly_y, color='black', linewidth=1.5)
-            axes[i, j].fill(poly_x, poly_y, color='white')
-            axes[i, j].set_aspect('equal')
-
-    for ax in axes[-1, :]:
-        ax.set_xlabel('$x$', fontsize=12)
-
-    nrmse = result['nrmse']
-    fig.suptitle(
-        f"{label} | NRMSE u={nrmse['u']:.2%} v={nrmse['v']:.2%} p={nrmse['p']:.2%}",
-        fontsize=13, y=1.01
-    )
-
-    out_path = f"{FIGURES_DIR}/foam_vs_pinn_{run_tag(m, p, t, Re, file_suffix)}.png"
-    plt.tight_layout()
-    plt.savefig(out_path, dpi=150, bbox_inches='tight')
+    for ax in axes[-1]:
+        ax.set_xlabel("$x$", fontsize=12)
+    fig.suptitle(f"NACA {name} - {label}", fontsize=14)
+    fig.savefig(f"{FIGURES_DIR}/{name}_fields_{suffix}.png", dpi=150, bbox_inches="tight")
     plt.close(fig)
 
 
-def plot_sensor_placement_grid(vtk_path, configs, m=0.0, p=0.0, t=0.12, suffix="0012"):
-    xb, yb, _ = generate_naca_polygon(num_points=600, m=m, p=p, t=t)
-    xb_plot = np.append(xb.cpu().numpy().flatten(), xb.cpu().numpy().flatten()[0])
-    yb_plot = np.append(yb.cpu().numpy().flatten(), yb.cpu().numpy().flatten()[0])
+def plot_cp(surf_ref, results, name):
+    """Top row: Cp on upper/lower surface. Bottom row: Cp error (PINN - OpenFOAM) along the chord."""
+    fig, axes = plt.subplots(2, 2, figsize=(12, 7), sharex=True, constrained_layout=True,
+                             gridspec_kw={"height_ratios": [3, 1.5]})
+    for col, (side, title) in enumerate([("top", "Upper surface"), ("bot", "Lower surface")]):
+        x, cp_foam = surf_ref[f"x_{side}"], surf_ref[f"cp_{side}"]
+        ax_cp, ax_err = axes[0, col], axes[1, col]
 
-    fig, axes = plt.subplots(1, len(configs), figsize=(6 * len(configs), 4), sharey=True)
-    if len(configs) == 1:
-        axes = [axes]
+        ax_cp.plot(x, cp_foam, "k-", lw=2.5, label="OpenFOAM")
+        ax_err.axhline(0, color="k", lw=1)
+        for label, res in results.items():
+            ax_cp.plot(x, res["cp"][side], color=COLOURS[label], lw=1.8, label=label)
+            ax_err.plot(x, res["cp"][side] - cp_foam, color=COLOURS[label], lw=1.5)
 
-    for ax, (label, n_sensors) in zip(axes, configs):
-        if n_sensors == 0:
-            x_sensors, y_sensors = [], []
-        else:
-            x_cfd, y_cfd, _ = load_wall_pressure_values(vtk_path, n_sensors=n_sensors)
-            x_sensors = x_cfd.detach().cpu().numpy()
-            y_sensors = y_cfd.detach().cpu().numpy()
+        ax_cp.set_title(title, fontsize=13)
+        ax_cp.invert_yaxis()                      # suction up, by convention
+        ax_cp.grid(alpha=0.3)
+        ax_err.grid(alpha=0.3)
+        ax_err.set_xlabel("$x/c$")
 
-        ax.plot(xb_plot, yb_plot, 'k-', linewidth=1.5)
-        if len(x_sensors) > 0:
-            ax.scatter(x_sensors, y_sensors, color='red', s=50, zorder=5)
-        ax.set_title(f"{label}\n(n={len(x_sensors)})", fontsize=11)
-        ax.set_xlabel("x/c")
-        ax.grid(True, alpha=0.3)
-
-    axes[0].set_ylabel("y")
-    out_path = f"{FIGURES_DIR}/sensor_placement_comparison_{suffix}.png"
-    plt.tight_layout()
-    plt.savefig(out_path, dpi=150, bbox_inches='tight')
+    axes[0, 0].set_ylabel("$C_p$")
+    axes[1, 0].set_ylabel("$C_p$ error\n(PINN $-$ OpenFOAM)")
+    axes[0, 0].legend()
+    fig.suptitle(f"NACA {name} - surface pressure coefficient", fontsize=14)
+    fig.savefig(f"{FIGURES_DIR}/{name}_cp.png", dpi=200, bbox_inches="tight")
     plt.close(fig)
 
 
-def plot_nrmse_summary(nrmse_data, suffix="0012"):
-    labels = list(nrmse_data.keys())
-    x = np.arange(len(labels))
-    width = 0.25
+def plot_summary(results, name):
+    """Grouped bars: p NRMSE at three zoom levels. The gap between methods should widen left -> right."""
+    labels = list(results)
+    x = np.arange(len(REGIONS))
+    width = 0.8 / len(labels)
 
-    fig, ax = plt.subplots(figsize=(10, 6))
-    for i, field in enumerate(FIELD_LABELS):
-        vals = [nrmse_data[l][field] * 100 for l in labels]
-        bars = ax.bar(x + (i - 1) * width, vals, width, label=f"${field}$")
-        ax.bar_label(bars, fmt='%.1f%%', fontsize=9, padding=2)
+    fig, ax = plt.subplots(figsize=(9, 5), constrained_layout=True)
+    for i, label in enumerate(labels):
+        vals = [results[label]["metrics"][r] * 100 for r in REGIONS]
+        bars = ax.bar(x + (i - (len(labels) - 1) / 2) * width, vals, width, label=label, color=COLOURS[label])
+        ax.bar_label(bars, fmt="%.2f%%", fontsize=8, padding=2)
 
     ax.set_xticks(x)
-    ax.set_xticklabels(labels, rotation=15, ha='right', fontsize=11)
-    ax.set_ylabel('NRMSE (%)', fontsize=12)
-    ax.set_title('Field Reconstruction Error by Hybrid Strategy', fontsize=14)
-    ax.legend(fontsize=11)
-    ax.set_yscale('log')
-    ax.grid(axis='y', alpha=0.3, which='both')
-
-    out_path = f"{FIGURES_DIR}/nrmse_hybrid_summary_{suffix}.png"
-    plt.tight_layout()
-    plt.savefig(out_path, dpi=150, bbox_inches='tight')
-    plt.close(fig)
-
-
-def plot_surface_cp(surface_vtk_path, model_paths, Re=200.0, suffix="0012"):
-    mesh = pv.read(surface_vtk_path)
-    centers = np.round(mesh.cell_centers().points[:, :2], 8)
-    p_cell = np.asarray(mesh.cell_data['p']).reshape(-1)
-
-    centers, ui = np.unique(centers, axis=0, return_index=True)
-    p_cell = p_cell[ui]
-
-    # 2. Mask the trailing edge exactly like the training script
-    skin_mask = centers[:, 0] < 0.99
-    x_skin = centers[skin_mask, 0]
-    y_skin = centers[skin_mask, 1]
-    cp_foam = p_cell[skin_mask] / 0.5
-
-    top_mask = y_skin >= 0
-    bot_mask = ~top_mask
-
-    sort_top = np.argsort(x_skin[top_mask])
-    sort_bot = np.argsort(x_skin[bot_mask])
-
-    x_top, cp_foam_top = x_skin[top_mask][sort_top], cp_foam[top_mask][sort_top]
-    x_bot, cp_foam_bot = x_skin[bot_mask][sort_bot], cp_foam[bot_mask][sort_bot]
-
-    fig, ax = plt.subplots(figsize=(10, 6))
-    ax.plot(x_top, cp_foam_top, 'k-', linewidth=2.5, label="OpenFOAM (Upper)")
-    ax.plot(x_bot, cp_foam_bot, 'k--', linewidth=2.5, label="OpenFOAM (Lower)")
-
-    colors = ['tab:blue', 'tab:orange', 'tab:green']
-    cp_rmses = {}
-
-    for idx, (label, model_path) in enumerate(model_paths.items()):
-        if not os.path.exists(model_path):
-            continue
-        model = ViscousPINN(Re=Re).to(device)
-        model.load_state_dict(torch.load(model_path, map_location=device))
-        model.eval()
-
-        with torch.no_grad():
-            _, _, p_top = model(torch.tensor(x_top, dtype=torch.float32).view(-1, 1).to(device),
-                                torch.tensor(y_skin[top_mask][sort_top], dtype=torch.float32).view(-1, 1).to(device))
-            _, _, p_bot = model(torch.tensor(x_bot, dtype=torch.float32).view(-1, 1).to(device),
-                                torch.tensor(y_skin[bot_mask][sort_bot], dtype=torch.float32).view(-1, 1).to(device))
-
-        cp_pinn_top = (p_top.cpu().numpy().flatten()) / 0.5
-        cp_pinn_bot = (p_bot.cpu().numpy().flatten()) / 0.5
-
-        # 3. Calculate exact Cp RMSE
-        err_sq = np.concatenate(((cp_foam_top - cp_pinn_top) ** 2, (cp_foam_bot - cp_pinn_bot) ** 2))
-        cp_rmses[label] = np.sqrt(np.mean(err_sq))
-
-        ax.plot(x_top, cp_pinn_top, color=colors[idx % len(colors)], label=f"{label} (Upper)")
-        ax.plot(x_bot, cp_pinn_bot, color=colors[idx % len(colors)], linestyle='--')
-
-    ax.invert_yaxis()
-    ax.set_xlabel('$x/c$', fontsize=12)
-    ax.set_ylabel('$C_p$', fontsize=12)
+    ax.set_xticklabels(REGIONS, fontsize=11)
+    ax.set_yscale("log")
+    ax.set_ylabel("Pressure NRMSE (%)  [log scale]")
+    ax.set_title(f"NACA {name} - pressure error, zooming in on the body")
+    ax.grid(axis="y", alpha=0.3, which="both")
     ax.legend()
-    ax.grid(alpha=0.3)
-    plt.savefig(f"{FIGURES_DIR}/cp_hybrid_comparison_{suffix}.png", dpi=200, bbox_inches='tight')
+    fig.savefig(f"{FIGURES_DIR}/{name}_summary.png", dpi=150, bbox_inches="tight")
     plt.close(fig)
 
-    return cp_rmses
+
+def plot_error_vs_wall_distance(field_ref, results, name):
+    """RMS pressure error in bins of distance from the body: shows the error concentrating at the wall."""
+    edges = np.array([0.0, 0.02, 0.05, 0.1, 0.2, 0.4, 0.8, 1.6, 3.5])
+    centres = np.sqrt(np.maximum(edges[:-1], 0.01) * edges[1:])   # geometric centre (floored for the first bin)
+    dist = field_ref["dist"]
+
+    fig, ax = plt.subplots(figsize=(8, 5), constrained_layout=True)
+    for label, res in results.items():
+        err = res["err"]["p"]
+        rms = []
+        for lo, hi in zip(edges[:-1], edges[1:]):
+            m = (dist >= lo) & (dist < hi) & ~np.isnan(err)
+            rms.append(np.sqrt(np.mean(err[m] ** 2)) if m.any() else np.nan)
+        ax.plot(centres, rms, "o-", color=COLOURS[label], label=label)
+
+    ax.set_xscale("log")
+    ax.set_yscale("log")
+    ax.set_xlabel("Distance from body surface (chords)")
+    ax.set_ylabel("RMS pressure error")
+    ax.set_title(f"NACA {name} - where the pressure error lives")
+    ax.grid(alpha=0.3, which="both")
+    ax.legend()
+    fig.savefig(f"{FIGURES_DIR}/{name}_error_wall.png", dpi=150, bbox_inches="tight")
+    plt.close(fig)
 
 
-def compare_all_methods(vtk_path, surface_vtk_path, m=0.0, p=0.0, t=0.12, Re=200.0, resolution=200, suffix="0012"):
-    nrmse_data = {}
-    valid_model_paths = {}
+def print_table(results, name):
+    print(f"\n--- NACA {name}: pressure error (NRMSE, each column normalised by its own region's range) ---")
+    print(f"{'Method':<18} | {'Global':>8} | {'Near-wall':>9} | {'Surface Cp':>10} | {'Cp RMSE':>8}")
+    print("-" * 66)
+    for label, res in results.items():
+        m = res["metrics"]
+        print(f"{label:<18} | {m['Global field'] * 100:>7.2f}% | {m['Near-wall band'] * 100:>8.2f}% | "
+              f"{m['Surface (Cp)'] * 100:>9.2f}% | {m['Cp RMSE']:>8.4f}")
 
-    print(f"\n{'=' * 50}\nEvaluating NACA {suffix}\n{'=' * 50}")
 
-    for label, config_suffix in RUN_CONFIGS.items():
-        tag = run_tag(m, p, t, Re, config_suffix)
-        model_path = f"data/viscous_pinn_{tag}.pth"
+# ----------------------------------------------------------------------------------------------
+# MAIN
+# ----------------------------------------------------------------------------------------------
+def run_airfoil(name, cfg):
+    print(f"\n{'=' * 50}\nEvaluating NACA {name}\n{'=' * 50}")
+    plot_sensors(cfg, name)
 
-        if not os.path.exists(model_path):
-            print(f"Skipping {label}: {model_path} not found.")
+    field_ref = build_field_reference(cfg)
+    surf_ref = build_surface_reference(cfg)
+
+    results = {}
+    for label, (suffix, _) in RUNS.items():
+        path = checkpoint_path(cfg, suffix)
+        if not os.path.exists(path):
+            print(f"Skipping {label}: {path} not found.")
             continue
+        results[label] = evaluate_run(load_model(path), field_ref, surf_ref)
+        plot_fields(field_ref, results[label], label, suffix, name)
 
-        result = evaluate_pinn_vs_foam(vtk_path, model_path, Re, m, p, t, resolution)
-        plot_field_comparison(result, label, config_suffix, m, p, t, Re)
-
-        nrmse_data[label] = result['nrmse']
-        valid_model_paths[label] = model_path
-
-    cp_rmses = {}
-    if valid_model_paths:
-        cp_rmses = plot_surface_cp(surface_vtk_path, valid_model_paths, Re=Re, suffix=suffix)
-
-    if nrmse_data:
-        plot_nrmse_summary(nrmse_data, suffix=suffix)
-
-    # 4. Print unified statistical table for thesis
-    print(f"\n--- Final Statistics Table (NACA {suffix}) ---")
-    print(f"{'Method':<18} | {'u NRMSE':<10} | {'v NRMSE':<10} | {'p NRMSE':<10} | {'Cp RMSE':<10}")
-    print("-" * 65)
-    for label in valid_model_paths.keys():
-        u_err = f"{nrmse_data[label]['u'] * 100:.2f}%"
-        v_err = f"{nrmse_data[label]['v'] * 100:.2f}%"
-        p_err = f"{nrmse_data[label]['p'] * 100:.2f}%"
-        cp_err = f"{cp_rmses.get(label, np.nan):.4f}"
-        print(f"{label:<18} | {u_err:<10} | {v_err:<10} | {p_err:<10} | {cp_err:<10}")
+    if not results:
+        return
+    plot_cp(surf_ref, results, name)
+    plot_summary(results, name)
+    plot_error_vs_wall_distance(field_ref, results, name)
+    print_table(results, name)
 
 
 if __name__ == "__main__":
-    VTK_FILE_0012 = "data/openFOAM_3497.vtk"
-    SURFACE_VTK_0012 = "data/airfoil_3497.vtk"
-
-    plot_sensor_placement_grid(
-        SURFACE_VTK_0012,
-        configs=[
-            ("Unsupervised", 0),
-            ("Sparse Coverage", 13),
-            ("Full Coverage", None),
-        ],
-        suffix="0012"
-    )
-
-    compare_all_methods(
-        vtk_path=VTK_FILE_0012,
-        surface_vtk_path=SURFACE_VTK_0012,
-        m=0.0, p=0.0, t=0.12,
-        Re=200.0,
-        resolution=250,
-        suffix="0012"
-    )
-
-    VTK_FILE_2412 = "data/openFOAM_3715.vtk"
-    SURFACE_VTK_2412 = "data/airfoil_3715.vtk"
-
-    plot_sensor_placement_grid(
-        SURFACE_VTK_2412,
-        configs=[
-            ("Unsupervised", 0),
-            ("Sparse Coverage", 13),
-            ("Full Coverage", None),
-        ],
-        m=0.02, p=0.4, t=0.12,
-        suffix="2412"
-    )
-
-    compare_all_methods(
-        vtk_path=VTK_FILE_2412,
-        surface_vtk_path=SURFACE_VTK_2412,
-        m=0.02, p=0.4, t=0.12,
-        Re=200.0,
-        resolution=250,
-        suffix="2412"
-    )
+    for airfoil_name, airfoil_cfg in AIRFOILS.items():
+        run_airfoil(airfoil_name, airfoil_cfg)

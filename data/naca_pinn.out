@@ -1,65 +1,62 @@
 Training on: cuda
 
 Training Viscous NACA 0012, Re=200  | sensors=unsupervised
-Loaded 1 unique OpenFOAM points for pressure boundary condition.
 Phase 1: Adam...
-Epoch     0 | Loss: 22.670353
-Epoch  1000 | Loss: 0.015540
-Epoch  2000 | Loss: 0.007269
-Epoch  3000 | Loss: 0.004919
-Epoch  4000 | Loss: 0.003911
-Epoch  5000 | Loss: 0.003617
-Epoch  6000 | Loss: 0.003339
-Epoch  7000 | Loss: 0.003115
-Epoch  8000 | Loss: 0.002836
-Epoch  9000 | Loss: 0.003111
-Epoch 10000 | Loss: 0.001739
-Epoch 11000 | Loss: 0.001880
-Epoch 12000 | Loss: 0.001373
-Epoch 13000 | Loss: 0.001076
-Epoch 14000 | Loss: 0.000868
-Epoch 15000 | Loss: 0.000842
-Epoch 16000 | Loss: 0.001280
-Epoch 17000 | Loss: 0.000822
-Epoch 18000 | Loss: 0.001270
-Epoch 19000 | Loss: 0.000567
+Epoch     0 | Loss: 16.006384
+Epoch  1000 | Loss: 0.009706
+Epoch  2000 | Loss: 0.004550
+Epoch  3000 | Loss: 0.003872
+Epoch  4000 | Loss: 0.003271
+Epoch  5000 | Loss: 0.003127
+Epoch  6000 | Loss: 0.004367
+Epoch  7000 | Loss: 0.004611
+Epoch  8000 | Loss: 0.001982
+Epoch  9000 | Loss: 0.001363
+Epoch 10000 | Loss: 0.000841
+Epoch 11000 | Loss: 0.002422
+Epoch 12000 | Loss: 0.000508
+Epoch 13000 | Loss: 0.000414
+Epoch 14000 | Loss: 0.000233
+Epoch 15000 | Loss: 0.000389
+Epoch 16000 | Loss: 0.000350
+Epoch 17000 | Loss: 0.000272
+Epoch 18000 | Loss: 0.000092
+Epoch 19000 | Loss: 0.000047
 Epoch 20000 | Loss: 0.000613
 
 Phase 2: L-BFGS...
 Training Complete!
-Loaded 13 unique OpenFOAM points for pressure boundary condition.
+Loaded 15 unique OpenFOAM points for pressure boundary condition.
 
-Training Viscous NACA 0012, Re=200  | sensors=sparse_13
-Loaded 13 unique OpenFOAM points for pressure boundary condition.
+Training Viscous NACA 0012, Re=200  | sensors=sparse_15
 Phase 1: Adam...
-Epoch     0 | Loss: 19.957897
-Epoch  1000 | Loss: 0.031327
-Epoch  2000 | Loss: 0.013614
-Epoch  3000 | Loss: 0.005105
-Epoch  4000 | Loss: 0.005517
-Epoch  5000 | Loss: 0.001579
-Epoch  6000 | Loss: 0.000931
-Epoch  7000 | Loss: 0.006650
-Epoch  8000 | Loss: 0.000966
-Epoch  9000 | Loss: 0.000608
-Epoch 10000 | Loss: 0.000664
-Epoch 11000 | Loss: 0.001596
-Epoch 12000 | Loss: 0.001631
-Epoch 13000 | Loss: 0.000356
-Epoch 14000 | Loss: 0.000324
-Epoch 15000 | Loss: 0.000287
-Epoch 16000 | Loss: 0.000838
-Epoch 17000 | Loss: 0.000353
-Epoch 18000 | Loss: 0.000257
-Epoch 19000 | Loss: 0.000262
-Epoch 20000 | Loss: 0.000200
+Epoch     0 | Loss: 19.950817
+Epoch  1000 | Loss: 0.031218
+Epoch  2000 | Loss: 0.014354
+Epoch  3000 | Loss: 0.019885
+Epoch  4000 | Loss: 0.003280
+Epoch  5000 | Loss: 0.001690
+Epoch  6000 | Loss: 0.003472
+Epoch  7000 | Loss: 0.001090
+Epoch  8000 | Loss: 0.004634
+Epoch  9000 | Loss: 0.000460
+Epoch 10000 | Loss: 0.000941
+Epoch 11000 | Loss: 0.004645
+Epoch 12000 | Loss: 0.000369
+Epoch 13000 | Loss: 0.001181
+Epoch 14000 | Loss: 0.000706
+Epoch 15000 | Loss: 0.000497
+Epoch 16000 | Loss: 0.000212
+Epoch 17000 | Loss: 0.000179
+Epoch 18000 | Loss: 0.000163
+Epoch 19000 | Loss: 0.000365
+Epoch 20000 | Loss: 0.020711
 
 Phase 2: L-BFGS...
 Training Complete!
 Loaded 507 unique OpenFOAM points for pressure boundary condition.
 
 Training Viscous NACA 0012, Re=200  | sensors=full
-Loaded 507 unique OpenFOAM points for pressure boundary condition.
 Phase 1: Adam...
 Epoch     0 | Loss: 16.249332
 Epoch  1000 | Loss: 0.013176
@@ -87,65 +84,62 @@ Phase 2: L-BFGS...
 Training Complete!
 
 Training Viscous NACA 2412, Re=200  | sensors=unsupervised
-Loaded 1 unique OpenFOAM points for pressure boundary condition.
 Phase 1: Adam...
-Epoch     0 | Loss: 6.927659
-Epoch  1000 | Loss: 0.014059
-Epoch  2000 | Loss: 0.010246
-Epoch  3000 | Loss: 0.004513
-Epoch  4000 | Loss: 0.005195
-Epoch  5000 | Loss: 0.004681
-Epoch  6000 | Loss: 0.003170
-Epoch  7000 | Loss: 0.003230
-Epoch  8000 | Loss: 0.004095
-Epoch  9000 | Loss: 0.003941
-Epoch 10000 | Loss: 0.002373
-Epoch 11000 | Loss: 0.003073
-Epoch 12000 | Loss: 0.003206
-Epoch 13000 | Loss: 0.001491
-Epoch 14000 | Loss: 0.001602
-Epoch 15000 | Loss: 0.001686
-Epoch 16000 | Loss: 0.002175
-Epoch 17000 | Loss: 0.000760
-Epoch 18000 | Loss: 0.000598
-Epoch 19000 | Loss: 0.000985
-Epoch 20000 | Loss: 0.000584
+Epoch     0 | Loss: 6.434417
+Epoch  1000 | Loss: 0.009193
+Epoch  2000 | Loss: 0.004548
+Epoch  3000 | Loss: 0.004246
+Epoch  4000 | Loss: 0.004360
+Epoch  5000 | Loss: 0.003412
+Epoch  6000 | Loss: 0.003691
+Epoch  7000 | Loss: 0.003228
+Epoch  8000 | Loss: 0.003326
+Epoch  9000 | Loss: 0.003501
+Epoch 10000 | Loss: 0.004103
+Epoch 11000 | Loss: 0.001973
+Epoch 12000 | Loss: 0.000876
+Epoch 13000 | Loss: 0.000656
+Epoch 14000 | Loss: 0.000242
+Epoch 15000 | Loss: 0.000230
+Epoch 16000 | Loss: 0.000361
+Epoch 17000 | Loss: 0.000705
+Epoch 18000 | Loss: 0.000060
+Epoch 19000 | Loss: 0.000497
+Epoch 20000 | Loss: 0.000048
 
 Phase 2: L-BFGS...
 Training Complete!
-Loaded 13 unique OpenFOAM points for pressure boundary condition.
+Loaded 15 unique OpenFOAM points for pressure boundary condition.
 
-Training Viscous NACA 2412, Re=200  | sensors=sparse_13
-Loaded 13 unique OpenFOAM points for pressure boundary condition.
+Training Viscous NACA 2412, Re=200  | sensors=sparse_15
 Phase 1: Adam...
-Epoch     0 | Loss: 11.928510
-Epoch  1000 | Loss: 0.023724
-Epoch  2000 | Loss: 0.013585
-Epoch  3000 | Loss: 0.005009
-Epoch  4000 | Loss: 0.002405
-Epoch  5000 | Loss: 0.001281
-Epoch  6000 | Loss: 0.002313
-Epoch  7000 | Loss: 0.000899
-Epoch  8000 | Loss: 0.000513
-Epoch  9000 | Loss: 0.000432
-Epoch 10000 | Loss: 0.005553
-Epoch 11000 | Loss: 0.000530
-Epoch 12000 | Loss: 0.000440
-Epoch 13000 | Loss: 0.000349
-Epoch 14000 | Loss: 0.000850
-Epoch 15000 | Loss: 0.000344
-Epoch 16000 | Loss: 0.000350
-Epoch 17000 | Loss: 0.000167
-Epoch 18000 | Loss: 0.000402
-Epoch 19000 | Loss: 0.000119
-Epoch 20000 | Loss: 0.000221
+Epoch     0 | Loss: 11.922704
+Epoch  1000 | Loss: 0.024434
+Epoch  2000 | Loss: 0.013637
+Epoch  3000 | Loss: 0.003408
+Epoch  4000 | Loss: 0.003505
+Epoch  5000 | Loss: 0.001048
+Epoch  6000 | Loss: 0.005331
+Epoch  7000 | Loss: 0.002622
+Epoch  8000 | Loss: 0.003381
+Epoch  9000 | Loss: 0.001915
+Epoch 10000 | Loss: 0.000446
+Epoch 11000 | Loss: 0.000495
+Epoch 12000 | Loss: 0.001929
+Epoch 13000 | Loss: 0.000274
+Epoch 14000 | Loss: 0.000287
+Epoch 15000 | Loss: 0.000246
+Epoch 16000 | Loss: 0.000594
+Epoch 17000 | Loss: 0.000187
+Epoch 18000 | Loss: 0.001203
+Epoch 19000 | Loss: 0.000623
+Epoch 20000 | Loss: 0.000282
 
 Phase 2: L-BFGS...
 Training Complete!
 Loaded 507 unique OpenFOAM points for pressure boundary condition.
 
 Training Viscous NACA 2412, Re=200  | sensors=full
-Loaded 507 unique OpenFOAM points for pressure boundary condition.
 Phase 1: Adam...
 Epoch     0 | Loss: 10.022394
 Epoch  1000 | Loss: 0.013222

@@ -7,13 +7,6 @@ from shapely.geometry import Polygon
 import torch.nn.functional as F
 import pyvista as pv
 
-# 1. Fix Random Seeds for Reproducibility
-seed = 101
-torch.manual_seed(seed)
-np.random.seed(seed)
-if torch.cuda.is_available():
-    torch.cuda.manual_seed_all(seed)
-
 device = torch.device("cuda" if torch.cuda.is_available() else
                       "xpu" if torch.xpu.is_available() else "cpu")
 print(f"Training on: {device}")
@@ -282,6 +275,12 @@ def compute_loss(model, x_coloc, y_coloc, x_in, y_in, x_ceil, y_ceil, x_floor, y
 def train(m=0.0, p=0.0, t=0.12, Re=200.0, sensors=None, use_rejection=USE_REJECTION_SAMPLING):
     c = 1.0
 
+    seed = 101
+    torch.manual_seed(seed)
+    np.random.seed(seed)
+    if torch.cuda.is_available():
+        torch.cuda.manual_seed_all(seed)
+
     # 1. Properly route Unsupervised vs Semi-Supervised
     if sensors == 0:
         sensor_tag = "unsupervised"
@@ -304,6 +303,7 @@ def train(m=0.0, p=0.0, t=0.12, Re=200.0, sensors=None, use_rejection=USE_REJECT
     scheduler = torch.optim.lr_scheduler.ReduceLROnPlateau(optimiser, mode='min', factor=0.5, patience=1500,
                                                            threshold=1e-4, min_lr=1e-6)
 
+    best_loss, best_epoch, best_state = float('inf'), 0, None
     print("Phase 1: Adam...")
     for epoch in range(20001):
         optimiser.zero_grad()
@@ -311,10 +311,19 @@ def train(m=0.0, p=0.0, t=0.12, Re=200.0, sensors=None, use_rejection=USE_REJECT
                                    y_out, x_bnd, y_bnd, p_wall_target=p_wall_target, return_terms=True,
                                    use_dynamic_weights=True)
         loss.backward()
+
+        loss_val = loss.item()
+        if loss_val < best_loss:
+            best_loss, best_epoch = loss_val, epoch
+            best_state = {k: v.detach().clone() for k, v in model.state_dict().items()}
+
         optimiser.step()
-        scheduler.step(loss.item())
+        scheduler.step(loss_val)
         if epoch % 1000 == 0:
-            print(f"Epoch {epoch:5d} | Loss: {loss.item():.6f}")
+            print(f"Epoch {epoch:5d} | Loss: {loss_val:.6f} | Best: {best_loss:.6f} @ {best_epoch}")
+
+    print(f"Restoring best Adam checkpoint: loss {best_loss:.6f} at epoch {best_epoch} (final was {loss_val:.6f})")
+    model.load_state_dict(best_state)
 
     print("\nPhase 2: L-BFGS...")
     model.eval()
@@ -324,16 +333,28 @@ def train(m=0.0, p=0.0, t=0.12, Re=200.0, sensors=None, use_rejection=USE_REJECT
         frozen_weights = torch.clamp(r_mag / (torch.mean(r_mag) + 1e-8), min=0.3, max=3.0)
     model.train()
 
+    def eval_frozen():
+        return compute_loss(model, x_coloc, y_coloc, x_in, y_in, x_ceil, y_ceil, x_floor, y_floor, x_out, y_out,
+                            x_bnd, y_bnd, p_wall_target=p_wall_target, fixed_weights=frozen_weights)
+
+    loss_before = eval_frozen().item()
+    pre_lbfgs_state = {k: v.detach().clone() for k, v in model.state_dict().items()}
+
     lbfgs_optim = torch.optim.LBFGS(model.parameters(), lr=0.5, max_iter=100, line_search_fn="strong_wolfe")
 
     def closure():
         lbfgs_optim.zero_grad()
-        loss = compute_loss(model, x_coloc, y_coloc, x_in, y_in, x_ceil, y_ceil, x_floor, y_floor, x_out, y_out, x_bnd,
-                            y_bnd, p_wall_target=p_wall_target, fixed_weights=frozen_weights)
+        loss = eval_frozen()
         loss.backward()
         return loss
 
     lbfgs_optim.step(closure)
+
+    loss_after = eval_frozen().item()
+    print(f"L-BFGS: {loss_before:.6f} -> {loss_after:.6f}")
+    if not np.isfinite(loss_after) or loss_after > loss_before:
+        print("L-BFGS made things worse; reverting to pre-L-BFGS weights.")
+        model.load_state_dict(pre_lbfgs_state)
 
     os.makedirs('data', exist_ok=True)
     torch.save(model.state_dict(), f'data/viscous_pinn_{run_tag}.pth')
