@@ -1,57 +1,57 @@
 Training on: cuda
 
 Training PI-DeepONet NACA 0012, alpha range: [-6, 6]
-Loaded 509 unique OpenFOAM points for pressure boundary condition.
-Loaded 509 unique OpenFOAM points for pressure boundary condition.
-Loaded 509 unique OpenFOAM points for pressure boundary condition.
-Epoch    0 | Avg Loss: 1.686435 | LR: 1.00e-03 | PDE: 0.01363 | Data: 0.02844 
-Epoch   10 | Avg Loss: 0.126791 | LR: 9.99e-04 | PDE: 0.01167 | Data: 0.02273 
-Epoch   20 | Avg Loss: 0.097851 | LR: 9.96e-04 | PDE: 0.02202 | Data: 0.01430 
-Epoch   30 | Avg Loss: 0.031610 | LR: 9.91e-04 | PDE: 0.01914 | Data: 0.00200 
-Epoch   40 | Avg Loss: 0.019000 | LR: 9.84e-04 | PDE: 0.00832 | Data: 0.00173 
-Epoch   50 | Avg Loss: 0.016115 | LR: 9.75e-04 | PDE: 0.00581 | Data: 0.00109 
-Epoch   60 | Avg Loss: 0.016074 | LR: 9.64e-04 | PDE: 0.00908 | Data: 0.00128 
-Epoch   70 | Avg Loss: 0.018808 | LR: 9.51e-04 | PDE: 0.00472 | Data: 0.00115 
-Epoch   80 | Avg Loss: 0.015351 | LR: 9.37e-04 | PDE: 0.00658 | Data: 0.00127 
-Epoch   90 | Avg Loss: 0.013204 | LR: 9.21e-04 | PDE: 0.00450 | Data: 0.00099 
-Epoch  100 | Avg Loss: 0.013292 | LR: 9.03e-04 | PDE: 0.00939 | Data: 0.00152 
-Epoch  110 | Avg Loss: 0.013276 | LR: 8.83e-04 | PDE: 0.00548 | Data: 0.00100 
-Epoch  120 | Avg Loss: 0.013083 | LR: 8.62e-04 | PDE: 0.01488 | Data: 0.00099 
-Epoch  130 | Avg Loss: 0.010405 | LR: 8.40e-04 | PDE: 0.00306 | Data: 0.00101 
-Epoch  140 | Avg Loss: 0.009348 | LR: 8.16e-04 | PDE: 0.00272 | Data: 0.00101 
-Epoch  150 | Avg Loss: 0.008574 | LR: 7.92e-04 | PDE: 0.00226 | Data: 0.00094 
-Epoch  160 | Avg Loss: 0.008079 | LR: 7.65e-04 | PDE: 0.00442 | Data: 0.00091 
-Epoch  170 | Avg Loss: 0.007745 | LR: 7.38e-04 | PDE: 0.00186 | Data: 0.00093 
-Epoch  180 | Avg Loss: 0.007791 | LR: 7.10e-04 | PDE: 0.00111 | Data: 0.00094 
-Epoch  190 | Avg Loss: 0.008711 | LR: 6.81e-04 | PDE: 0.00132 | Data: 0.00102 
-Epoch  200 | Avg Loss: 0.007633 | LR: 6.52e-04 | PDE: 0.00593 | Data: 0.00112 
-Epoch  210 | Avg Loss: 0.007117 | LR: 6.22e-04 | PDE: 0.00547 | Data: 0.00101 
-Epoch  220 | Avg Loss: 0.007017 | LR: 5.91e-04 | PDE: 0.00404 | Data: 0.00094 
-Epoch  230 | Avg Loss: 0.006907 | LR: 5.60e-04 | PDE: 0.00116 | Data: 0.00096 
-Epoch  240 | Avg Loss: 0.006615 | LR: 5.29e-04 | PDE: 0.00218 | Data: 0.00090 
-Epoch  250 | Avg Loss: 0.006475 | LR: 4.97e-04 | PDE: 0.00243 | Data: 0.00096 
-Epoch  260 | Avg Loss: 0.007637 | LR: 4.66e-04 | PDE: 0.00116 | Data: 0.00091 
-Epoch  270 | Avg Loss: 0.006318 | LR: 4.35e-04 | PDE: 0.00125 | Data: 0.00091 
-Epoch  280 | Avg Loss: 0.006127 | LR: 4.04e-04 | PDE: 0.00105 | Data: 0.00089 
-Epoch  290 | Avg Loss: 0.005900 | LR: 3.73e-04 | PDE: 0.00204 | Data: 0.00090 
-Epoch  300 | Avg Loss: 0.005784 | LR: 3.43e-04 | PDE: 0.00079 | Data: 0.00090 
-Epoch  310 | Avg Loss: 0.005847 | LR: 3.14e-04 | PDE: 0.00180 | Data: 0.00088 
-Epoch  320 | Avg Loss: 0.005435 | LR: 2.85e-04 | PDE: 0.00053 | Data: 0.00091 
-Epoch  330 | Avg Loss: 0.005414 | LR: 2.57e-04 | PDE: 0.00064 | Data: 0.00089 
-Epoch  340 | Avg Loss: 0.005384 | LR: 2.30e-04 | PDE: 0.00059 | Data: 0.00088 
-Epoch  350 | Avg Loss: 0.005209 | LR: 2.04e-04 | PDE: 0.00100 | Data: 0.00088 
-Epoch  360 | Avg Loss: 0.005281 | LR: 1.80e-04 | PDE: 0.00176 | Data: 0.00088 
-Epoch  370 | Avg Loss: 0.005203 | LR: 1.56e-04 | PDE: 0.00048 | Data: 0.00088 
-Epoch  380 | Avg Loss: 0.005045 | LR: 1.34e-04 | PDE: 0.00047 | Data: 0.00088 
-Epoch  390 | Avg Loss: 0.004986 | LR: 1.14e-04 | PDE: 0.00049 | Data: 0.00088 
-Epoch  400 | Avg Loss: 0.005004 | LR: 9.46e-05 | PDE: 0.00047 | Data: 0.00088 
-Epoch  410 | Avg Loss: 0.004996 | LR: 7.71e-05 | PDE: 0.00051 | Data: 0.00088 
-Epoch  420 | Avg Loss: 0.004894 | LR: 6.13e-05 | PDE: 0.00057 | Data: 0.00088 
-Epoch  430 | Avg Loss: 0.004869 | LR: 4.72e-05 | PDE: 0.00038 | Data: 0.00088 
-Epoch  440 | Avg Loss: 0.004825 | LR: 3.49e-05 | PDE: 0.00042 | Data: 0.00088 
-Epoch  450 | Avg Loss: 0.004805 | LR: 2.45e-05 | PDE: 0.00039 | Data: 0.00088 
-Epoch  460 | Avg Loss: 0.004793 | LR: 1.59e-05 | PDE: 0.00069 | Data: 0.00088 
-Epoch  470 | Avg Loss: 0.004785 | LR: 9.27e-06 | PDE: 0.00037 | Data: 0.00088 
-Epoch  480 | Avg Loss: 0.004776 | LR: 4.56e-06 | PDE: 0.00041 | Data: 0.00088 
-Epoch  490 | Avg Loss: 0.004770 | LR: 1.80e-06 | PDE: 0.00034 | Data: 0.00088 
+Loaded 508 unique OpenFOAM points for pressure boundary condition.
+Loaded 508 unique OpenFOAM points for pressure boundary condition.
+Loaded 508 unique OpenFOAM points for pressure boundary condition.
+Epoch    0 | Avg Loss: 8.210105 | LR: 1.00e-03 | PDE: 0.01920 | Data: 0.02876 
+Epoch   10 | Avg Loss: 0.131431 | LR: 9.99e-04 | PDE: 0.01083 | Data: 0.02374 
+Epoch   20 | Avg Loss: 0.129847 | LR: 9.96e-04 | PDE: 0.01208 | Data: 0.02230 
+Epoch   30 | Avg Loss: 0.114241 | LR: 9.91e-04 | PDE: 0.01367 | Data: 0.01980 
+Epoch   40 | Avg Loss: 0.104760 | LR: 9.84e-04 | PDE: 0.01677 | Data: 0.01729 
+Epoch   50 | Avg Loss: 0.082113 | LR: 9.75e-04 | PDE: 0.02473 | Data: 0.01074 
+Epoch   60 | Avg Loss: 0.032385 | LR: 9.64e-04 | PDE: 0.01614 | Data: 0.00154 
+Epoch   70 | Avg Loss: 0.019429 | LR: 9.51e-04 | PDE: 0.01283 | Data: 0.00057 
+Epoch   80 | Avg Loss: 0.017682 | LR: 9.37e-04 | PDE: 0.00984 | Data: 0.00041 
+Epoch   90 | Avg Loss: 0.014393 | LR: 9.21e-04 | PDE: 0.00870 | Data: 0.00049 
+Epoch  100 | Avg Loss: 0.011881 | LR: 9.03e-04 | PDE: 0.00676 | Data: 0.00030 
+Epoch  110 | Avg Loss: 0.013342 | LR: 8.83e-04 | PDE: 0.00693 | Data: 0.00052 
+Epoch  120 | Avg Loss: 0.014116 | LR: 8.62e-04 | PDE: 0.01335 | Data: 0.00031 
+Epoch  130 | Avg Loss: 0.013085 | LR: 8.40e-04 | PDE: 0.00881 | Data: 0.00055 
+Epoch  140 | Avg Loss: 0.010580 | LR: 8.16e-04 | PDE: 0.00437 | Data: 0.00028 
+Epoch  150 | Avg Loss: 0.013873 | LR: 7.92e-04 | PDE: 0.00363 | Data: 0.00036 
+Epoch  160 | Avg Loss: 0.008802 | LR: 7.65e-04 | PDE: 0.01268 | Data: 0.00027 
+Epoch  170 | Avg Loss: 0.008940 | LR: 7.38e-04 | PDE: 0.00314 | Data: 0.00037 
+Epoch  180 | Avg Loss: 0.007683 | LR: 7.10e-04 | PDE: 0.00260 | Data: 0.00022 
+Epoch  190 | Avg Loss: 0.007630 | LR: 6.81e-04 | PDE: 0.00330 | Data: 0.00038 
+Epoch  200 | Avg Loss: 0.006489 | LR: 6.52e-04 | PDE: 0.00410 | Data: 0.00047 
+Epoch  210 | Avg Loss: 0.005562 | LR: 6.22e-04 | PDE: 0.00288 | Data: 0.00022 
+Epoch  220 | Avg Loss: 0.004785 | LR: 5.91e-04 | PDE: 0.00384 | Data: 0.00024 
+Epoch  230 | Avg Loss: 0.004705 | LR: 5.60e-04 | PDE: 0.00207 | Data: 0.00021 
+Epoch  240 | Avg Loss: 0.003839 | LR: 5.29e-04 | PDE: 0.00329 | Data: 0.00021 
+Epoch  250 | Avg Loss: 0.003172 | LR: 4.97e-04 | PDE: 0.00170 | Data: 0.00020 
+Epoch  260 | Avg Loss: 0.003146 | LR: 4.66e-04 | PDE: 0.00104 | Data: 0.00023 
+Epoch  270 | Avg Loss: 0.003143 | LR: 4.35e-04 | PDE: 0.00126 | Data: 0.00020 
+Epoch  280 | Avg Loss: 0.002715 | LR: 4.04e-04 | PDE: 0.00097 | Data: 0.00019 
+Epoch  290 | Avg Loss: 0.002552 | LR: 3.73e-04 | PDE: 0.00145 | Data: 0.00020 
+Epoch  300 | Avg Loss: 0.002268 | LR: 3.43e-04 | PDE: 0.00062 | Data: 0.00019 
+Epoch  310 | Avg Loss: 0.002056 | LR: 3.14e-04 | PDE: 0.00059 | Data: 0.00019 
+Epoch  320 | Avg Loss: 0.002009 | LR: 2.85e-04 | PDE: 0.00110 | Data: 0.00019 
+Epoch  330 | Avg Loss: 0.001812 | LR: 2.57e-04 | PDE: 0.00065 | Data: 0.00018 
+Epoch  340 | Avg Loss: 0.001863 | LR: 2.30e-04 | PDE: 0.00052 | Data: 0.00018 
+Epoch  350 | Avg Loss: 0.001702 | LR: 2.04e-04 | PDE: 0.00078 | Data: 0.00018 
+Epoch  360 | Avg Loss: 0.001579 | LR: 1.80e-04 | PDE: 0.00047 | Data: 0.00018 
+Epoch  370 | Avg Loss: 0.001551 | LR: 1.56e-04 | PDE: 0.00075 | Data: 0.00018 
+Epoch  380 | Avg Loss: 0.001534 | LR: 1.34e-04 | PDE: 0.00052 | Data: 0.00018 
+Epoch  390 | Avg Loss: 0.001501 | LR: 1.14e-04 | PDE: 0.00041 | Data: 0.00018 
+Epoch  400 | Avg Loss: 0.001415 | LR: 9.46e-05 | PDE: 0.00049 | Data: 0.00018 
+Epoch  410 | Avg Loss: 0.001420 | LR: 7.71e-05 | PDE: 0.00039 | Data: 0.00018 
+Epoch  420 | Avg Loss: 0.001379 | LR: 6.13e-05 | PDE: 0.00044 | Data: 0.00018 
+Epoch  430 | Avg Loss: 0.001345 | LR: 4.72e-05 | PDE: 0.00045 | Data: 0.00018 
+Epoch  440 | Avg Loss: 0.001315 | LR: 3.49e-05 | PDE: 0.00036 | Data: 0.00018 
+Epoch  450 | Avg Loss: 0.001300 | LR: 2.45e-05 | PDE: 0.00041 | Data: 0.00018 
+Epoch  460 | Avg Loss: 0.001298 | LR: 1.59e-05 | PDE: 0.00040 | Data: 0.00018 
+Epoch  470 | Avg Loss: 0.001287 | LR: 9.27e-06 | PDE: 0.00039 | Data: 0.00018 
+Epoch  480 | Avg Loss: 0.001282 | LR: 4.56e-06 | PDE: 0.00036 | Data: 0.00018 
+Epoch  490 | Avg Loss: 0.001279 | LR: 1.80e-06 | PDE: 0.00039 | Data: 0.00017 
 Training Complete. Model saved.

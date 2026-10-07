@@ -1,9 +1,9 @@
 Training on: cuda
 Running L-BFGS on: cuda
 Loaded Adam checkpoint: data/operator_minibatch_0012.pth
-Loaded 509 unique OpenFOAM points for pressure boundary condition.
-Loaded 509 unique OpenFOAM points for pressure boundary condition.
-Loaded 509 unique OpenFOAM points for pressure boundary condition.
+Loaded 508 unique OpenFOAM points for pressure boundary condition.
+Loaded 508 unique OpenFOAM points for pressure boundary condition.
+Loaded 508 unique OpenFOAM points for pressure boundary condition.
 
 Point budget
   collocation :   420,000
@@ -13,49 +13,48 @@ Point budget
   outlet      :     4,557  (  1.1% of collocation)
   boundary/collocation ratio: 0.15  (aim for ~0.2-0.3)
 
-Residual magnitude: mean=1.185e-02  max=1.884e+01
-n_chunks=8: initial loss 0.005380, peak memory 16.2 GB
+Residual magnitude: mean=1.185e-02  max=4.380e+00
+n_chunks=8: initial loss 0.001458, peak memory 16.5 GB
 
 Round 1/5
-  eval   10 | loss 0.005251
-  eval   20 | loss 0.005084
-  eval   30 | loss 0.005027
-  eval   40 | loss 0.004986
-Round 1 loss: 0.004974 (peak 16.3 GB, 44 evals)
+  eval   10 | loss 0.001439
+  eval   20 | loss 0.001406
+  eval   30 | loss 0.001378
+  eval   40 | loss 0.001359
+Round 1 loss: 0.001356 (peak 16.6 GB, 44 evals)
   saved improved model to data/operator_lbfgs_0012.pth
 
 Round 2/5
-  eval   50 | loss 0.004953
-  eval   60 | loss 0.004920
-  eval   70 | loss 0.004888
-  eval   80 | loss 0.004866
-Round 2 loss: 0.004854 (peak 16.3 GB, 88 evals)
+  eval   50 | loss 0.001347
+  eval   60 | loss 0.001336
+  eval   70 | loss 0.001328
+  eval   80 | loss 0.001321
+Round 2 loss: 0.001317 (peak 16.6 GB, 88 evals)
   saved improved model to data/operator_lbfgs_0012.pth
 
 Round 3/5
-  eval   90 | loss 0.004854
-  eval  100 | loss 0.004839
-  eval  110 | loss 0.004829
-  eval  120 | loss 0.004820
-  eval  130 | loss 0.004814
-Round 3 loss: 0.004813 (peak 16.3 GB, 133 evals)
+  eval   90 | loss 0.001316
+  eval  100 | loss 0.001311
+  eval  110 | loss 0.001306
+  eval  120 | loss 0.001302
+  eval  130 | loss 0.001299
+Round 3 loss: 0.001299 (peak 16.6 GB, 131 evals)
   saved improved model to data/operator_lbfgs_0012.pth
 
 Round 4/5
-  eval  140 | loss 0.004809
-  eval  150 | loss 0.004804
-  eval  160 | loss 0.004800
-  eval  170 | loss 0.004797
-Round 4 loss: 0.004793 (peak 16.3 GB, 178 evals)
+  eval  140 | loss 0.001297
+  eval  150 | loss 0.001294
+  eval  160 | loss 0.001291
+  eval  170 | loss 0.001289
+Round 4 loss: 0.001288 (peak 16.6 GB, 175 evals)
   saved improved model to data/operator_lbfgs_0012.pth
 
 Round 5/5
-  eval  180 | loss 0.004793
-  eval  190 | loss 0.004789
-  eval  200 | loss 0.004785
-  eval  210 | loss 0.004781
-  eval  220 | loss 0.004778
-Round 5 loss: 0.004777 (peak 16.3 GB, 223 evals)
+  eval  180 | loss 0.001287
+  eval  190 | loss 0.001285
+  eval  200 | loss 0.001283
+  eval  210 | loss 0.001281
+Round 5 loss: 0.001280 (peak 16.6 GB, 217 evals)
   saved improved model to data/operator_lbfgs_0012.pth
 
-Done. Best loss 0.004777. Model at data/operator_lbfgs_0012.pth
+Done. Best loss 0.001280. Model at data/operator_lbfgs_0012.pth
