@@ -2,166 +2,178 @@ Training on: cuda
 
 Training Viscous NACA 0012, Re=200  | sensors=unsupervised
 Phase 1: Adam...
-Epoch     0 | Loss: 16.006384
-Epoch  1000 | Loss: 0.009706
-Epoch  2000 | Loss: 0.004550
-Epoch  3000 | Loss: 0.003872
-Epoch  4000 | Loss: 0.003271
-Epoch  5000 | Loss: 0.003127
-Epoch  6000 | Loss: 0.004367
-Epoch  7000 | Loss: 0.004611
-Epoch  8000 | Loss: 0.001982
-Epoch  9000 | Loss: 0.001363
-Epoch 10000 | Loss: 0.000841
-Epoch 11000 | Loss: 0.002422
-Epoch 12000 | Loss: 0.000508
-Epoch 13000 | Loss: 0.000414
-Epoch 14000 | Loss: 0.000233
-Epoch 15000 | Loss: 0.000389
-Epoch 16000 | Loss: 0.000350
-Epoch 17000 | Loss: 0.000272
-Epoch 18000 | Loss: 0.000092
-Epoch 19000 | Loss: 0.000047
-Epoch 20000 | Loss: 0.000613
+Epoch     0 | Loss: 16.006384 | Best: 16.006384 @ 0
+Epoch  1000 | Loss: 0.009706 | Best: 0.009706 @ 1000
+Epoch  2000 | Loss: 0.004550 | Best: 0.004434 @ 1996
+Epoch  3000 | Loss: 0.003872 | Best: 0.003526 @ 2945
+Epoch  4000 | Loss: 0.003271 | Best: 0.003271 @ 4000
+Epoch  5000 | Loss: 0.003127 | Best: 0.003126 @ 4997
+Epoch  6000 | Loss: 0.004367 | Best: 0.002993 @ 5978
+Epoch  7000 | Loss: 0.004611 | Best: 0.002669 @ 6982
+Epoch  8000 | Loss: 0.001982 | Best: 0.001871 @ 7991
+Epoch  9000 | Loss: 0.001363 | Best: 0.001145 @ 8966
+Epoch 10000 | Loss: 0.000841 | Best: 0.000630 @ 9963
+Epoch 11000 | Loss: 0.002422 | Best: 0.000392 @ 10980
+Epoch 12000 | Loss: 0.000508 | Best: 0.000312 @ 11955
+Epoch 13000 | Loss: 0.000414 | Best: 0.000261 @ 12958
+Epoch 14000 | Loss: 0.000233 | Best: 0.000180 @ 13991
+Epoch 15000 | Loss: 0.000389 | Best: 0.000124 @ 14910
+Epoch 16000 | Loss: 0.000350 | Best: 0.000090 @ 15907
+Epoch 17000 | Loss: 0.000272 | Best: 0.000059 @ 16972
+Epoch 18000 | Loss: 0.000092 | Best: 0.000047 @ 17217
+Epoch 19000 | Loss: 0.000047 | Best: 0.000037 @ 18676
+Epoch 20000 | Loss: 0.000613 | Best: 0.000027 @ 19373
+Restoring best Adam checkpoint: loss 0.000027 at epoch 19373 (final was 0.000613)
 
 Phase 2: L-BFGS...
+L-BFGS: 0.000027 -> 0.000023
 Training Complete!
 Loaded 15 unique OpenFOAM points for pressure boundary condition.
 
 Training Viscous NACA 0012, Re=200  | sensors=sparse_15
 Phase 1: Adam...
-Epoch     0 | Loss: 19.950817
-Epoch  1000 | Loss: 0.031218
-Epoch  2000 | Loss: 0.014354
-Epoch  3000 | Loss: 0.019885
-Epoch  4000 | Loss: 0.003280
-Epoch  5000 | Loss: 0.001690
-Epoch  6000 | Loss: 0.003472
-Epoch  7000 | Loss: 0.001090
-Epoch  8000 | Loss: 0.004634
-Epoch  9000 | Loss: 0.000460
-Epoch 10000 | Loss: 0.000941
-Epoch 11000 | Loss: 0.004645
-Epoch 12000 | Loss: 0.000369
-Epoch 13000 | Loss: 0.001181
-Epoch 14000 | Loss: 0.000706
-Epoch 15000 | Loss: 0.000497
-Epoch 16000 | Loss: 0.000212
-Epoch 17000 | Loss: 0.000179
-Epoch 18000 | Loss: 0.000163
-Epoch 19000 | Loss: 0.000365
-Epoch 20000 | Loss: 0.020711
+Epoch     0 | Loss: 17.338694 | Best: 17.338694 @ 0
+Epoch  1000 | Loss: 0.069330 | Best: 0.069330 @ 998
+Epoch  2000 | Loss: 0.004792 | Best: 0.004792 @ 2000
+Epoch  3000 | Loss: 0.001645 | Best: 0.001527 @ 2995
+Epoch  4000 | Loss: 0.000919 | Best: 0.000759 @ 3981
+Epoch  5000 | Loss: 0.000575 | Best: 0.000497 @ 4924
+Epoch  6000 | Loss: 0.002843 | Best: 0.000472 @ 5062
+Epoch  7000 | Loss: 0.000483 | Best: 0.000472 @ 5062
+Epoch  8000 | Loss: 0.000407 | Best: 0.000407 @ 7997
+Epoch  9000 | Loss: 0.001895 | Best: 0.000361 @ 8973
+Epoch 10000 | Loss: 0.000379 | Best: 0.000334 @ 9931
+Epoch 11000 | Loss: 0.000389 | Best: 0.000303 @ 10819
+Epoch 12000 | Loss: 0.000292 | Best: 0.000279 @ 11931
+Epoch 13000 | Loss: 0.001666 | Best: 0.000257 @ 12975
+Epoch 14000 | Loss: 0.000258 | Best: 0.000244 @ 13747
+Epoch 15000 | Loss: 0.000235 | Best: 0.000224 @ 14838
+Epoch 16000 | Loss: 0.000324 | Best: 0.000205 @ 15758
+Epoch 17000 | Loss: 0.000182 | Best: 0.000177 @ 16995
+Epoch 18000 | Loss: 0.000261 | Best: 0.000157 @ 17962
+Epoch 19000 | Loss: 0.000455 | Best: 0.000109 @ 18854
+Epoch 20000 | Loss: 0.000157 | Best: 0.000063 @ 19848
+Restoring best Adam checkpoint: loss 0.000063 at epoch 19848 (final was 0.000157)
 
 Phase 2: L-BFGS...
+L-BFGS: 0.000063 -> 0.000062
 Training Complete!
 Loaded 507 unique OpenFOAM points for pressure boundary condition.
 
 Training Viscous NACA 0012, Re=200  | sensors=full
 Phase 1: Adam...
-Epoch     0 | Loss: 16.249332
-Epoch  1000 | Loss: 0.013176
-Epoch  2000 | Loss: 0.007590
-Epoch  3000 | Loss: 0.006501
-Epoch  4000 | Loss: 0.006106
-Epoch  5000 | Loss: 0.005669
-Epoch  6000 | Loss: 0.004502
-Epoch  7000 | Loss: 0.003195
-Epoch  8000 | Loss: 0.000765
-Epoch  9000 | Loss: 0.000810
-Epoch 10000 | Loss: 0.000499
-Epoch 11000 | Loss: 0.000567
-Epoch 12000 | Loss: 0.000370
-Epoch 13000 | Loss: 0.000171
-Epoch 14000 | Loss: 0.000837
-Epoch 15000 | Loss: 0.000111
-Epoch 16000 | Loss: 0.000074
-Epoch 17000 | Loss: 0.000159
-Epoch 18000 | Loss: 0.000946
-Epoch 19000 | Loss: 0.000049
-Epoch 20000 | Loss: 0.000037
+Epoch     0 | Loss: 16.027891 | Best: 16.027891 @ 0
+Epoch  1000 | Loss: 0.012445 | Best: 0.012445 @ 1000
+Epoch  2000 | Loss: 0.007334 | Best: 0.007327 @ 1998
+Epoch  3000 | Loss: 0.006447 | Best: 0.006447 @ 3000
+Epoch  4000 | Loss: 0.006024 | Best: 0.006024 @ 4000
+Epoch  5000 | Loss: 0.005735 | Best: 0.005526 @ 4945
+Epoch  6000 | Loss: 0.004296 | Best: 0.003769 @ 5957
+Epoch  7000 | Loss: 0.002065 | Best: 0.001579 @ 6980
+Epoch  8000 | Loss: 0.001185 | Best: 0.000595 @ 7961
+Epoch  9000 | Loss: 0.000432 | Best: 0.000412 @ 8918
+Epoch 10000 | Loss: 0.003369 | Best: 0.000321 @ 9982
+Epoch 11000 | Loss: 0.006510 | Best: 0.000282 @ 10774
+Epoch 12000 | Loss: 0.000438 | Best: 0.000239 @ 11803
+Epoch 13000 | Loss: 0.000471 | Best: 0.000202 @ 12938
+Epoch 14000 | Loss: 0.002758 | Best: 0.000188 @ 13881
+Epoch 15000 | Loss: 0.000288 | Best: 0.000167 @ 14560
+Epoch 16000 | Loss: 0.000153 | Best: 0.000120 @ 15782
+Epoch 17000 | Loss: 0.000795 | Best: 0.000084 @ 16891
+Epoch 18000 | Loss: 0.000081 | Best: 0.000065 @ 17909
+Epoch 19000 | Loss: 0.000620 | Best: 0.000060 @ 18645
+Epoch 20000 | Loss: 0.000130 | Best: 0.000053 @ 19438
+Restoring best Adam checkpoint: loss 0.000053 at epoch 19438 (final was 0.000130)
 
 Phase 2: L-BFGS...
+L-BFGS: 0.000053 -> 0.000053
 Training Complete!
 
 Training Viscous NACA 2412, Re=200  | sensors=unsupervised
 Phase 1: Adam...
-Epoch     0 | Loss: 6.434417
-Epoch  1000 | Loss: 0.009193
-Epoch  2000 | Loss: 0.004548
-Epoch  3000 | Loss: 0.004246
-Epoch  4000 | Loss: 0.004360
-Epoch  5000 | Loss: 0.003412
-Epoch  6000 | Loss: 0.003691
-Epoch  7000 | Loss: 0.003228
-Epoch  8000 | Loss: 0.003326
-Epoch  9000 | Loss: 0.003501
-Epoch 10000 | Loss: 0.004103
-Epoch 11000 | Loss: 0.001973
-Epoch 12000 | Loss: 0.000876
-Epoch 13000 | Loss: 0.000656
-Epoch 14000 | Loss: 0.000242
-Epoch 15000 | Loss: 0.000230
-Epoch 16000 | Loss: 0.000361
-Epoch 17000 | Loss: 0.000705
-Epoch 18000 | Loss: 0.000060
-Epoch 19000 | Loss: 0.000497
-Epoch 20000 | Loss: 0.000048
+Epoch     0 | Loss: 16.009682 | Best: 16.009682 @ 0
+Epoch  1000 | Loss: 0.009738 | Best: 0.009738 @ 1000
+Epoch  2000 | Loss: 0.004593 | Best: 0.004496 @ 1994
+Epoch  3000 | Loss: 0.004150 | Best: 0.003560 @ 2985
+Epoch  4000 | Loss: 0.003912 | Best: 0.003324 @ 3959
+Epoch  5000 | Loss: 0.005501 | Best: 0.003176 @ 4970
+Epoch  6000 | Loss: 0.003076 | Best: 0.002989 @ 5987
+Epoch  7000 | Loss: 0.004819 | Best: 0.002507 @ 6979
+Epoch  8000 | Loss: 0.002155 | Best: 0.001589 @ 7977
+Epoch  9000 | Loss: 0.000921 | Best: 0.000911 @ 8999
+Epoch 10000 | Loss: 0.000516 | Best: 0.000489 @ 9993
+Epoch 11000 | Loss: 0.000808 | Best: 0.000348 @ 10912
+Epoch 12000 | Loss: 0.000471 | Best: 0.000266 @ 11853
+Epoch 13000 | Loss: 0.000205 | Best: 0.000193 @ 12926
+Epoch 14000 | Loss: 0.000165 | Best: 0.000142 @ 13789
+Epoch 15000 | Loss: 0.000106 | Best: 0.000087 @ 14937
+Epoch 16000 | Loss: 0.000113 | Best: 0.000054 @ 15873
+Epoch 17000 | Loss: 0.000056 | Best: 0.000043 @ 16656
+Epoch 18000 | Loss: 0.000028 | Best: 0.000028 @ 18000
+Epoch 19000 | Loss: 0.001007 | Best: 0.000024 @ 18720
+Epoch 20000 | Loss: 0.000052 | Best: 0.000020 @ 19923
+Restoring best Adam checkpoint: loss 0.000020 at epoch 19923 (final was 0.000052)
 
 Phase 2: L-BFGS...
+L-BFGS: 0.000020 -> 0.000020
 Training Complete!
 Loaded 15 unique OpenFOAM points for pressure boundary condition.
 
 Training Viscous NACA 2412, Re=200  | sensors=sparse_15
 Phase 1: Adam...
-Epoch     0 | Loss: 11.922704
-Epoch  1000 | Loss: 0.024434
-Epoch  2000 | Loss: 0.013637
-Epoch  3000 | Loss: 0.003408
-Epoch  4000 | Loss: 0.003505
-Epoch  5000 | Loss: 0.001048
-Epoch  6000 | Loss: 0.005331
-Epoch  7000 | Loss: 0.002622
-Epoch  8000 | Loss: 0.003381
-Epoch  9000 | Loss: 0.001915
-Epoch 10000 | Loss: 0.000446
-Epoch 11000 | Loss: 0.000495
-Epoch 12000 | Loss: 0.001929
-Epoch 13000 | Loss: 0.000274
-Epoch 14000 | Loss: 0.000287
-Epoch 15000 | Loss: 0.000246
-Epoch 16000 | Loss: 0.000594
-Epoch 17000 | Loss: 0.000187
-Epoch 18000 | Loss: 0.001203
-Epoch 19000 | Loss: 0.000623
-Epoch 20000 | Loss: 0.000282
+Epoch     0 | Loss: 17.324833 | Best: 17.324833 @ 0
+Epoch  1000 | Loss: 0.079005 | Best: 0.077455 @ 999
+Epoch  2000 | Loss: 0.007708 | Best: 0.007708 @ 2000
+Epoch  3000 | Loss: 0.002346 | Best: 0.001690 @ 2986
+Epoch  4000 | Loss: 0.003302 | Best: 0.001010 @ 3871
+Epoch  5000 | Loss: 0.001085 | Best: 0.000691 @ 4907
+Epoch  6000 | Loss: 0.000624 | Best: 0.000569 @ 5801
+Epoch  7000 | Loss: 0.004960 | Best: 0.000498 @ 6756
+Epoch  8000 | Loss: 0.001068 | Best: 0.000498 @ 6756
+Epoch  9000 | Loss: 0.000456 | Best: 0.000456 @ 9000
+Epoch 10000 | Loss: 0.000625 | Best: 0.000391 @ 9942
+Epoch 11000 | Loss: 0.000367 | Best: 0.000338 @ 10869
+Epoch 12000 | Loss: 0.001008 | Best: 0.000300 @ 11908
+Epoch 13000 | Loss: 0.000258 | Best: 0.000253 @ 12928
+Epoch 14000 | Loss: 0.000394 | Best: 0.000147 @ 13967
+Epoch 15000 | Loss: 0.000079 | Best: 0.000076 @ 14996
+Epoch 16000 | Loss: 0.000089 | Best: 0.000054 @ 15835
+Epoch 17000 | Loss: 0.000129 | Best: 0.000043 @ 16828
+Epoch 18000 | Loss: 0.000153 | Best: 0.000032 @ 17541
+Epoch 19000 | Loss: 0.000414 | Best: 0.000032 @ 17541
+Epoch 20000 | Loss: 0.000042 | Best: 0.000032 @ 17541
+Restoring best Adam checkpoint: loss 0.000032 at epoch 17541 (final was 0.000042)
 
 Phase 2: L-BFGS...
+L-BFGS: 0.000032 -> 0.000032
 Training Complete!
 Loaded 507 unique OpenFOAM points for pressure boundary condition.
 
 Training Viscous NACA 2412, Re=200  | sensors=full
 Phase 1: Adam...
-Epoch     0 | Loss: 10.022394
-Epoch  1000 | Loss: 0.013222
-Epoch  2000 | Loss: 0.007703
-Epoch  3000 | Loss: 0.006730
-Epoch  4000 | Loss: 0.006337
-Epoch  5000 | Loss: 0.005913
-Epoch  6000 | Loss: 0.005647
-Epoch  7000 | Loss: 0.003260
-Epoch  8000 | Loss: 0.001059
-Epoch  9000 | Loss: 0.000655
-Epoch 10000 | Loss: 0.000528
-Epoch 11000 | Loss: 0.000438
-Epoch 12000 | Loss: 0.000280
-Epoch 13000 | Loss: 0.000248
-Epoch 14000 | Loss: 0.000250
-Epoch 15000 | Loss: 0.000394
-Epoch 16000 | Loss: 0.000337
-Epoch 17000 | Loss: 0.000149
-Epoch 18000 | Loss: 0.000349
-Epoch 19000 | Loss: 0.000535
-Epoch 20000 | Loss: 0.000046
+Epoch     0 | Loss: 16.030897 | Best: 16.030897 @ 0
+Epoch  1000 | Loss: 0.012569 | Best: 0.012569 @ 1000
+Epoch  2000 | Loss: 0.017757 | Best: 0.007561 @ 1976
+Epoch  3000 | Loss: 0.006620 | Best: 0.006607 @ 2995
+Epoch  4000 | Loss: 0.007252 | Best: 0.006201 @ 3970
+Epoch  5000 | Loss: 0.005715 | Best: 0.005543 @ 4987
+Epoch  6000 | Loss: 0.004471 | Best: 0.003261 @ 5968
+Epoch  7000 | Loss: 0.001479 | Best: 0.001166 @ 6903
+Epoch  8000 | Loss: 0.001437 | Best: 0.000512 @ 7984
+Epoch  9000 | Loss: 0.000646 | Best: 0.000390 @ 8981
+Epoch 10000 | Loss: 0.000549 | Best: 0.000327 @ 9949
+Epoch 11000 | Loss: 0.000550 | Best: 0.000276 @ 10943
+Epoch 12000 | Loss: 0.000331 | Best: 0.000240 @ 11806
+Epoch 13000 | Loss: 0.000637 | Best: 0.000194 @ 12982
+Epoch 14000 | Loss: 0.000209 | Best: 0.000167 @ 13802
+Epoch 15000 | Loss: 0.000384 | Best: 0.000127 @ 14986
+Epoch 16000 | Loss: 0.000107 | Best: 0.000105 @ 15997
+Epoch 17000 | Loss: 0.000165 | Best: 0.000075 @ 16985
+Epoch 18000 | Loss: 0.000600 | Best: 0.000068 @ 17886
+Epoch 19000 | Loss: 0.000369 | Best: 0.000062 @ 18809
+Epoch 20000 | Loss: 0.000072 | Best: 0.000061 @ 19640
+Restoring best Adam checkpoint: loss 0.000061 at epoch 19640 (final was 0.000072)
 
 Phase 2: L-BFGS...
+L-BFGS: 0.000061 -> 0.000049
 Training Complete!
