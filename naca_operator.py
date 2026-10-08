@@ -62,7 +62,7 @@ def generate_naca_polygon(num_points=600, m=0.0, p=0.0, t=0.12, c=1.0):
 def generate_collocation_points(n_points, airfoil_poly, alpha_rad=0.0,
                                 x_min=-5.0, x_max=8.0, y_min=-5.0, y_max=5.0,
                                 near_body_scale=0.25, wake_y_scale=1.25,
-                                wake_x_center=1.0, wake_x_scale_down=2.5, wake_x_scale_up=1.5,
+                                wake_x_center=1.0, wake_x_scale_down=2.5, wake_x_scale_up=2.5,
                                 floor_prob=0.15, oversample=3.0, max_rounds=25):
     """
     Monte-Carlo rejection collocation point sampling. Density decays smoothly with distance.
@@ -388,7 +388,7 @@ def compute_loss(model, aoa_coloc, x_coloc, y_coloc,
         loss_data = loss_data / len(cfd_targets)
 
     loss_bc = loss_wall + loss_inlet + loss_horizon + loss_out
-    total_loss = loss_pde + (10.0 * loss_bc) + (WALL_P_WEIGHT * loss_data)
+    total_loss = loss_pde + (5.0 * loss_bc) + (WALL_P_WEIGHT * loss_data)
 
     terms = {"PDE": loss_pde.item(), "Wall": loss_wall.item(), "Data": loss_data.item()}
     return total_loss, terms
@@ -399,14 +399,14 @@ def train(m=0.0, p=0.0, t=0.12, Re=200.0, alpha_min_deg=-6.0, alpha_max_deg=6.0)
     print(f"\nTraining PI-DeepONet NACA {tag}, alpha range: [{alpha_min_deg:.0f}, {alpha_max_deg:.0f}]")
 
     # parameter sweep
-    alphas = torch.linspace(np.deg2rad(alpha_min_deg), np.deg2rad(alpha_max_deg), 50).view(-1, 1).to(device)
+    alphas = torch.linspace(np.deg2rad(alpha_min_deg), np.deg2rad(alpha_max_deg), 21).view(-1, 1).to(device)
 
     # Generate static points
-    x_bnd, y_bnd, airfoil_poly = generate_naca_polygon(5000, m, p, t, c)
-    x_in, y_in, x_ceil, y_ceil, x_floor, y_floor, x_out, y_out = generate_outer_boundaries(15000)
+    x_bnd, y_bnd, airfoil_poly = generate_naca_polygon(8000, m, p, t, c)
+    x_in, y_in, x_ceil, y_ceil, x_floor, y_floor, x_out, y_out = generate_outer_boundaries(30000)
     x_slip, y_slip = torch.cat([x_ceil, x_floor]), torch.cat([y_ceil, y_floor])
 
-    a_coloc, x_coloc, y_coloc = generate_collocation_points_per_alpha(60000, airfoil_poly, alphas)
+    a_coloc, x_coloc, y_coloc = generate_collocation_points_per_alpha(120000, airfoil_poly, alphas)
 
     data_targets = load_wall_pressure_data(VTK_FILES)
 
@@ -427,6 +427,8 @@ def train(m=0.0, p=0.0, t=0.12, Re=200.0, alpha_min_deg=-6.0, alpha_max_deg=6.0)
     scheduler = torch.optim.lr_scheduler.CosineAnnealingLR(optimiser, T_max=epochs, eta_min=1e-6)
     loss_history = []
     term_history = {'PDE': [], 'Wall': [], 'Data': []}
+
+    best_loss, best_epoch, best_state = float('inf'), -1, None
 
     for epoch in range(epochs):
         bnd_iter = itertools.cycle(bnd_loader)
@@ -464,6 +466,11 @@ def train(m=0.0, p=0.0, t=0.12, Re=200.0, alpha_min_deg=-6.0, alpha_max_deg=6.0)
         n_batches = len(coloc_loader)
         loss_history.append(epoch_loss / n_batches)
 
+        avg_loss_ep = epoch_loss / n_batches
+        if avg_loss_ep < best_loss:
+            best_loss, best_epoch = avg_loss_ep, epoch
+            best_state = {k: v.detach().clone() for k, v in model.state_dict().items()}
+
         for k in term_history:
             term_history[k].append(epoch_terms[k] / n_batches)
 
@@ -473,52 +480,11 @@ def train(m=0.0, p=0.0, t=0.12, Re=200.0, alpha_min_deg=-6.0, alpha_max_deg=6.0)
             print(f"Epoch {epoch:4d} | Avg Loss: {avg_loss:.6f} | LR: {current_lr:.2e} | "
                   f"PDE: {terms['PDE']:.5f} | Data: {terms['Data']:.5f} ")
 
-    # print("\nPhase 2: L-BFGS...")
-    #
-    # LBFGS_N = 50_000
-    # perm = torch.randperm(a_coloc.shape[0], device=device)[:LBFGS_N]
-    # a_fix, x_fix, y_fix = a_coloc[perm], x_coloc[perm], y_coloc[perm]
-    #
-    # # Wall/inlet/slip/outlet losses are first-order at most (cheap) -- use
-    # # the full static sets rather than subsampling those too.
-    # a_b_full, x_b_full, y_b_full = tensor_product(x_bnd, y_bnd, alphas)
-    # a_i_full, x_i_full, y_i_full = tensor_product(x_in, y_in, alphas)
-    # a_s_full, x_s_full, y_s_full = tensor_product(x_slip, y_slip, alphas)
-    # a_o_full, x_o_full, y_o_full = tensor_product(x_out, y_out, alphas)
-    #
-    # model.eval()
-    # res_cont, res_mom_x, res_mom_y = compute_pde_residuals(model, a_fix, x_fix, y_fix)
-    # with torch.no_grad():
-    #     r_mag = torch.sqrt(res_cont.detach() ** 2 + res_mom_x.detach() ** 2 + res_mom_y.detach() ** 2 + 1e-8)
-    #     frozen_weights = torch.clamp(r_mag / (torch.mean(r_mag) + 1e-8),
-    #                                  min=RESIDUAL_WEIGHT_MIN, max=RESIDUAL_WEIGHT_MAX)
-    # model.train()
-    #
-    # print(f"L-BFGS frozen weight snapshot: min={frozen_weights.min().item():.2f} "
-    #       f"max={frozen_weights.max().item():.2f} mean={frozen_weights.mean().item():.2f}")
-    #
-    # lbfgs_optim = torch.optim.LBFGS(model.parameters(), lr=0.5, max_iter=100,
-    #                                 line_search_fn="strong_wolfe")
-    #
-    # def closure():
-    #     lbfgs_optim.zero_grad()
-    #     loss, _ = compute_loss(
-    #         model, a_fix, x_fix, y_fix,
-    #         a_i_full, x_i_full, y_i_full,
-    #         a_s_full, x_s_full, y_s_full,
-    #         a_o_full, x_o_full, y_o_full,
-    #         a_b_full, x_b_full, y_b_full,
-    #         cfd_targets=data_targets, fixed_weights=frozen_weights
-    #     )
-    #     loss.backward()
-    #     closure.n_calls += 1
-    #     return loss
-    #
-    # closure.n_calls = 0
-    # lbfgs_optim.step(closure)
-    # print(f"LBFGS closure evaluations: {closure.n_calls}")
-
     os.makedirs('data', exist_ok=True)
+    torch.save(model.state_dict(), f'data/operator_last_{tag}.pth')
+    model.load_state_dict(best_state)
+    print(f"Restored best epoch {best_epoch} (avg loss {best_loss:.6f})")
+
     torch.save(model.state_dict(), f'data/operator_minibatch_{tag}.pth')
     np.save(f'data/loss_history_{tag}.npy', np.array(loss_history))
     np.savez(f'data/term_history_{tag}.npz', **{k: np.array(v) for k, v in term_history.items()})
