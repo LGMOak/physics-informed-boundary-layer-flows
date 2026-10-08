@@ -378,6 +378,23 @@ def run_airfoil(name, cfg):
     print_error_metrics_table(results, name)
 
 
+def inspect_vtk(file_path):
+    print(f"\nInspecting: {file_path}")
+    mesh = pv.read(file_path)
+
+    # Print general mesh info
+    print(mesh)
+
+    # Print the specific names of the physical fields stored in the mesh
+    print("\n--- Data Arrays ---")
+    print("Point Data (Node values) :", mesh.point_data.keys())
+    print("Cell Data  (Volume/Face) :", mesh.cell_data.keys())
+    print("Field Data (Global metadata):", mesh.field_data.keys())
+
+
 if __name__ == "__main__":
-    for airfoil_name, airfoil_cfg in AIRFOILS.items():
-        run_airfoil(airfoil_name, airfoil_cfg)
+    # for airfoil_name, airfoil_cfg in AIRFOILS.items():
+        # run_airfoil(airfoil_name, airfoil_cfg)
+
+    inspect_vtk("data/openFOAM_3497.vtk")
+    inspect_vtk("data/airfoil_3497.vtk")
