@@ -240,8 +240,7 @@ def compute_loss(model, x_coloc, y_coloc, x_in, y_in, x_ceil, y_ceil, x_floor, y
         x_cfd, y_cfd, p_cfd_target = p_wall_target
         _, _, p_pred = model(x_cfd, y_cfd)
         loss_wall_p = torch.mean((p_pred - p_cfd_target) ** 2)
-        n_pts = p_cfd_target.shape[0]
-        current_p_weight = WALL_P_Weight if n_pts < 20 else WALL_P_Weight * (13.0 / n_pts)
+        current_p_weight = WALL_P_Weight
     else:
         loss_wall_p = torch.tensor(0.0, device=device)
         current_p_weight = 0.0

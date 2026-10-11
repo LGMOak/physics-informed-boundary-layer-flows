@@ -1,9 +1,11 @@
 import os
+import re
 import time
 import numpy as np
 import pyvista as pv
 import shapely
 import torch
+import matplotlib.pyplot as plt
 from scipy.interpolate import griddata
 
 from naca_pinn import ViscousPINN, generate_naca_polygon, generate_collocation_points, device
@@ -16,9 +18,12 @@ BEST = "Full"
 RUNS = {"Unsupervised": "unsupervised", "Sparse": "sparse_15", "Full": "full"}
 
 AIRFOILS = {
-    "0012": dict(m=0.0, p=0.0, t=0.12, field="data/openFOAM_3497.vtk"),
-    "2412": dict(m=0.02, p=0.4, t=0.12, field="data/openFOAM_3715.vtk"),
+    "0012": dict(m=0.0, p=0.0, t=0.12, field="data/0012/openFOAM_3497.vtk",
+                 patch="data/0012/airfoil_3497.vtk", forces="data/0012/forces.dat"),
+    "2412": dict(m=0.02, p=0.4, t=0.12, field="data/2412/openFOAM_3715.vtk",
+                 patch="data/2412/airfoil_3715.vtk", forces="data/2412/forces.dat"),
 }
+XC = 0.25  # moment reference point (CofR in controlDict)
 
 def as_np(a): return a.detach().cpu().numpy().ravel() if torch.is_tensor(a) else np.ravel(a)
 
@@ -113,9 +118,72 @@ def cost(model, cfg, n_side=500, repeats=10):
 
     return params, cells, np.median(times)
 
+# --- Aerodynamic loads (per unit span, c = U = rho = 1) ---
+def ring_geometry(xb, yb):
+    """Midpoints, lengths, OUTWARD unit normals/tangents of a closed ring (orientation auto-detected)."""
+    x2, y2 = np.roll(xb, -1), np.roll(yb, -1)
+    dx, dy = x2 - xb, y2 - yb
+    ds = np.hypot(dx, dy)
+    s = 1.0 if np.sum(xb * y2 - x2 * yb) > 0 else -1.0
+    return 0.5 * (xb + x2), 0.5 * (yb + y2), ds, s * dy / ds, -s * dx / ds, dx / ds, dy / ds
+
+def pinn_loads(model, cfg):
+    xb, yb, _ = foil_ring(cfg)
+    xm, ym, ds, nx, ny, tx, ty = ring_geometry(xb, yb)
+    g = derivatives(model, to_tensor(xm, True), to_tensor(ym, True), second=False)
+    p, ux, uy, vx, vy = (as_np(g[k]) for k in ("p", "ux", "uy", "vx", "vy"))
+    tvx = NU * (2 * ux * nx + (uy + vx) * ny)          # viscous traction on body
+    tvy = NU * ((uy + vx) * nx + 2 * vy * ny)
+    tpx, tpy = -p * nx, -p * ny                        # pressure traction on body
+    Fp = np.array([np.sum(tpx * ds), np.sum(tpy * ds)])
+    Fv = np.array([np.sum(tvx * ds), np.sum(tvy * ds)])
+    M = np.sum(((xm - XC) * (tpy + tvy) - ym * (tpx + tvx)) * ds)
+    cf = 2 * (tvx * tx + tvy * ty) * np.sign(tx + 1e-12)
+    return dict(Cd=2 * (Fp[0] + Fv[0]), Cd_p=2 * Fp[0], Cd_v=2 * Fv[0],
+                Cl=2 * (Fp[1] + Fv[1]), Cm=2 * M, xm=xm, ym=ym, Cp=2 * p, Cf=cf)
+
+def cfd_loads(cfg):
+    mesh = pv.read(cfg["patch"])
+    h = mesh.bounds[5] - mesh.bounds[4]                # extrusion depth (forceCoeffs used Aref=1)
+    last = [l for l in open(cfg["forces"]) if l.strip() and not l.startswith("#")][-1]
+    n = [float(v) for v in re.findall(r"[-+]?\d*\.?\d+(?:[eE][-+]?\d+)?", last)]
+    assert len(n) == 13, f"forces.dat row has {len(n)} numbers, expected 13"
+    Fp, Fv = np.array(n[1:4]) / h, np.array(n[4:7]) / h
+    M = (n[9] + n[12]) / h
+    out = dict(depth=h, Cd=2 * (Fp[0] + Fv[0]), Cd_p=2 * Fp[0], Cd_v=2 * Fv[0],
+               Cl=2 * (Fp[1] + Fv[1]), Cm=2 * M)
+    pts = np.round(mesh.cell_centers().points[:, :2], 8)
+    pts, ui = np.unique(pts, axis=0, return_index=True)
+    keep = ~((pts[:, 0] > 0.999) & (np.abs(pts[:, 1]) < 1e-3))
+    out.update(x=pts[keep, 0], y=pts[keep, 1],
+               Cp=2 * np.asarray(mesh.cell_data["p"]).ravel()[ui][keep])
+    if "wallShearStress" in mesh.array_names:
+        out["Cf"] = -2 * np.asarray(mesh.cell_data["wallShearStress"])[ui][keep][:, 0]
+    return out
+
+def aero_report(name, cfg, models):
+    if not os.path.exists(cfg["forces"]): return
+    cfd = cfd_loads(cfg)
+    print(f"\n4. AERODYNAMIC LOADS (CFD depth = {cfd['depth']:.4f})")
+    print(f"   {'':<13}{'Cd':>9}{'Cd_press':>10}{'Cd_visc':>9}{'Cl':>9}{'Cm':>9}")
+    print(f"   {'OpenFOAM':<13}{cfd['Cd']:9.4f}{cfd['Cd_p']:10.4f}{cfd['Cd_v']:9.4f}{cfd['Cl']:9.4f}{cfd['Cm']:9.4f}")
+    fig, ax = plt.subplots(1, 2, figsize=(11, 4))
+    ax[0].plot(cfd["x"], cfd["Cp"], "k.", ms=2, label="OpenFOAM")
+    if "Cf" in cfd: ax[1].plot(cfd["x"], cfd["Cf"], "k.", ms=2, label="OpenFOAM")
+    for lbl, m in models.items():
+        r = pinn_loads(m, cfg)
+        print(f"   {lbl:<13}{r['Cd']:9.4f}{r['Cd_p']:10.4f}{r['Cd_v']:9.4f}{r['Cl']:9.4f}{r['Cm']:9.4f}")
+        top = r["ym"] >= 0
+        ax[0].plot(r["xm"][top], r["Cp"][top], lw=1, label=lbl)
+        ax[1].plot(r["xm"][top], r["Cf"][top], lw=1, label=lbl)
+    ax[0].invert_yaxis(); ax[0].set_xlabel("x"); ax[0].set_ylabel("Cp"); ax[0].legend()
+    ax[1].set_xlabel("x"); ax[1].set_ylabel("Cf (streamwise)")
+    fig.suptitle(f"NACA {name}: surface Cp and Cf (upper surface)"); fig.tight_layout()
+    os.makedirs("figures", exist_ok=True)
+    fig.savefig(f"figures/loads_{name}.png", dpi=200); plt.close(fig)
+
 if __name__ == "__main__":
     rng = np.random.default_rng(42)
-    print("=== FINAL THESIS METRICS ===")
     for name, cfg in AIRFOILS.items():
         print(f"\n--- NACA {name} ---")
         models = {lbl: load_model(f"data/viscous_pinn_{int(cfg['m']*100)}{int(cfg['p']*10)}{int(cfg['t']*100):02d}_Re200_{suf}_coverage.pth")
@@ -127,6 +195,8 @@ if __name__ == "__main__":
         for lbl, m in models.items():
             s = physics_stats(m, cfg, rng)
             print(f"   {lbl:<12} | Median Div = {s['median']:.5f} | 99th Pct = {s['p99']:.4f}")
+
+        aero_report(name, cfg, models)
 
         if BEST in models:
             best = models[BEST]
