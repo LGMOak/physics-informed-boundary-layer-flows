@@ -393,8 +393,8 @@ def inspect_vtk(file_path):
 
 
 if __name__ == "__main__":
-    # for airfoil_name, airfoil_cfg in AIRFOILS.items():
-        # run_airfoil(airfoil_name, airfoil_cfg)
+    for airfoil_name, airfoil_cfg in AIRFOILS.items():
+        run_airfoil(airfoil_name, airfoil_cfg)
 
     inspect_vtk("data/openFOAM_3497.vtk")
     inspect_vtk("data/airfoil_3497.vtk")

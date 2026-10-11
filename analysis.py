@@ -18,10 +18,10 @@ BEST = "Full"
 RUNS = {"Unsupervised": "unsupervised", "Sparse": "sparse_15", "Full": "full"}
 
 AIRFOILS = {
-    "0012": dict(m=0.0, p=0.0, t=0.12, field="data/0012/openFOAM_3497.vtk",
-                 patch="data/0012/airfoil_3497.vtk", forces="data/0012/forces.dat"),
-    "2412": dict(m=0.02, p=0.4, t=0.12, field="data/2412/openFOAM_3715.vtk",
-                 patch="data/2412/airfoil_3715.vtk", forces="data/2412/forces.dat"),
+    "0012": dict(m=0.0, p=0.0, t=0.12, field="data/openFOAM_3497.vtk",
+                 patch="data/airfoil_3497.vtk", forces="data/0012/forces.dat"),
+    "2412": dict(m=0.02, p=0.4, t=0.12, field="data/openFOAM_3715.vtk",
+                 patch="data/airfoil_3715.vtk", forces="data/2412/forces.dat"),
 }
 XC = 0.25  # moment reference point (CofR in controlDict)
 
