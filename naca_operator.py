@@ -16,6 +16,19 @@ print(f"Training on: {device}")
 Re = 200.0
 m, p, t = 0.0, 0.0, 0.12
 WALL_P_WEIGHT = 5.0
+
+X_MIN, X_MAX = -2.0, 5.0
+Y_MIN, Y_MAX = -3.0, 3.0
+FLOOR_PROB = 0.20
+
+# Training schedule
+SEED = 101
+EPOCHS = 1500
+LR, LR_FLOOR = 1e-3, 1e-5
+N_COLOC_PER_ALPHA = 80000
+PDE_ALPHA_STEP = 0.5          # deg, spacing of the PDE-loss alpha grid
+HELD_OUT = (-3.0, 3.0)        # alphas kept out of training
+HELD_OUT_HALF_WIDTH = 0.75
 RESIDUAL_WEIGHT_MIN, RESIDUAL_WEIGHT_MAX = 0.3, 3.0
 
 VTK_FILES = {
@@ -60,10 +73,10 @@ def generate_naca_polygon(num_points=600, m=0.0, p=0.0, t=0.12, c=1.0):
     return to_tensor(xb), to_tensor(yb), airfoil_poly
 
 def generate_collocation_points(n_points, airfoil_poly, alpha_rad=0.0,
-                                x_min=-5.0, x_max=8.0, y_min=-5.0, y_max=5.0,
+                                x_min=X_MIN, x_max=X_MAX, y_min=Y_MIN, y_max=Y_MAX,
                                 near_body_scale=0.25, wake_y_scale=1.25,
                                 wake_x_center=1.0, wake_x_scale_down=2.5, wake_x_scale_up=2.5,
-                                floor_prob=0.15, oversample=3.0, max_rounds=25):
+                                floor_prob=FLOOR_PROB, oversample=3.0, max_rounds=25):
     """
     Monte-Carlo rejection collocation point sampling. Density decays smoothly with distance.
 
@@ -137,7 +150,7 @@ def generate_collocation_points_per_alpha(n_points_per_alpha, airfoil_poly, alph
 
     return torch.cat(a_blocks, dim=0), torch.cat(x_blocks, dim=0), torch.cat(y_blocks, dim=0)
 
-def generate_outer_boundaries(n_points=1000, x_min=-5.0, x_max=8.0, y_min=-5.0, y_max=5.0):
+def generate_outer_boundaries(n_points=1000, x_min=X_MIN, x_max=X_MAX, y_min=Y_MIN, y_max=Y_MAX):
     to_tensor = lambda arr: torch.tensor(arr, dtype=torch.float32).view(-1, 1).to(device)
     x_len, y_len = x_max - x_min, y_max - y_min
     perimeter = 2 * (x_len + y_len)
@@ -395,18 +408,27 @@ def compute_loss(model, aoa_coloc, x_coloc, y_coloc,
 
 def train(m=0.0, p=0.0, t=0.12, Re=200.0, alpha_min_deg=-6.0, alpha_max_deg=6.0):
     c = 1.0
+    torch.manual_seed(SEED)
+    np.random.seed(SEED)
     tag = f"{int(m * 100)}{int(p * 10)}{int(t * 100):02d}"
     print(f"\nTraining PI-DeepONet NACA {tag}, alpha range: [{alpha_min_deg:.0f}, {alpha_max_deg:.0f}]")
 
     # parameter sweep
-    alphas = torch.linspace(np.deg2rad(alpha_min_deg), np.deg2rad(alpha_max_deg), 21).view(-1, 1).to(device)
+    grid_deg = np.arange(alpha_min_deg, alpha_max_deg + 1e-9, PDE_ALPHA_STEP)
+    keep = np.ones_like(grid_deg, dtype=bool)
+    for h in HELD_OUT:
+        keep &= np.abs(grid_deg - h) >= HELD_OUT_HALF_WIDTH
+    grid_deg = grid_deg[keep]
+    print(f"PDE alpha grid ({len(grid_deg)} angles): {np.round(grid_deg, 2).tolist()}")
+    assert all(a in np.round(grid_deg, 6) for a in VTK_FILES), "data angles must be on the PDE grid"
+    alphas = torch.tensor(np.deg2rad(grid_deg), dtype=torch.float32).view(-1, 1).to(device)
 
     # Generate static points
     x_bnd, y_bnd, airfoil_poly = generate_naca_polygon(8000, m, p, t, c)
     x_in, y_in, x_ceil, y_ceil, x_floor, y_floor, x_out, y_out = generate_outer_boundaries(30000)
     x_slip, y_slip = torch.cat([x_ceil, x_floor]), torch.cat([y_ceil, y_floor])
 
-    a_coloc, x_coloc, y_coloc = generate_collocation_points_per_alpha(120000, airfoil_poly, alphas)
+    a_coloc, x_coloc, y_coloc = generate_collocation_points_per_alpha(N_COLOC_PER_ALPHA, airfoil_poly, alphas)
 
     data_targets = load_wall_pressure_data(VTK_FILES)
 
@@ -415,16 +437,16 @@ def train(m=0.0, p=0.0, t=0.12, Re=200.0, alpha_min_deg=-6.0, alpha_max_deg=6.0)
         return DataLoader(dataset, batch_size=batch_size, shuffle=True)
 
     coloc_loader = DataLoader(TensorDataset(a_coloc, x_coloc, y_coloc), batch_size=50000, shuffle=True)
-    bnd_loader = create_loader(x_bnd, y_bnd, batch_size=5000)
+    bnd_loader = create_loader(x_bnd, y_bnd, batch_size=10000)
     inlet_loader = create_loader(x_in, y_in, batch_size=5000)
     slip_loader = create_loader(x_slip, y_slip, batch_size=5000)
     out_loader = create_loader(x_out, y_out, batch_size=5000)
 
     model = ViscousOperator(alpha_min_deg=alpha_min_deg, alpha_max_deg=alpha_max_deg, Re=Re).to(device)
-    optimiser = torch.optim.Adam(model.parameters(), lr=1e-3)
-    epochs = 500
+    optimiser = torch.optim.Adam(model.parameters(), lr=LR)
+    epochs = EPOCHS
 
-    scheduler = torch.optim.lr_scheduler.CosineAnnealingLR(optimiser, T_max=epochs, eta_min=1e-6)
+    scheduler = torch.optim.lr_scheduler.CosineAnnealingLR(optimiser, T_max=epochs, eta_min=LR_FLOOR)
     loss_history = []
     term_history = {'PDE': [], 'Wall': [], 'Data': []}
 
