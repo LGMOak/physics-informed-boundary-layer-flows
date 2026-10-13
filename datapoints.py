@@ -1,78 +1,37 @@
+"""
+Checks whether the load errors are a pipeline/geometry mismatch or genuine operator error.
+Run from NACA/ (needs results/surface_alpha_0.csv from post_forces.py and the trained checkpoint).
+  1. geometry: distance from the OpenFOAM wall faces to the operator's airfoil outline
+  2. no-slip leakage of the operator on the wall (soft constraint in training)
+  3. Cl(alpha) slope, operator vs OpenFOAM (shows the interpolation/extrapolation shape)
+"""
 import numpy as np
-import matplotlib.pyplot as plt
-import os
-from naca_operator import generate_naca_polygon, generate_outer_boundaries
+import shapely
+import analysis as A
 
+model = A.load_model()
+xb, yb, poly = A.foil_ring()
 
-def _tag(m, p, t):
-    return f"{int(m * 100)}{int(p * 10)}{int(t * 100):02d}"
+# 1. geometry
+x, y = np.loadtxt(A.SURFACE_CSV(0.0), delimiter=",", skiprows=1)[:, :2].T
+d = shapely.distance(poly.boundary, shapely.points(x, y))
+print(f"1. OpenFOAM wall faces to operator outline: mean {d.mean():.2e}, max {d.max():.2e}  (want << 1e-2)")
 
+# 2. no-slip leakage at ring midpoints
+xm, ym = A.ring_geometry(xb, yb)[:2]
+print("\n2. NO-SLIP LEAKAGE |u| on the wall (true value 0)")
+print(f"   {'alpha':>6} {'mean':>9} {'max':>9}")
+for a in A.EVAL_ALPHAS:
+    g = A.derivatives(model, a, xm, ym, second=False)
+    sp = np.hypot(A.as_np(g["u"]), A.as_np(g["v"]))
+    print(f"   {a:6.1f} {sp.mean():9.4f} {sp.max():9.4f}")
 
-def plot_domain(m=0.0, p=0.0, t=0.12, Re_min=200.0, Re_max=2000, coloc_path=None, show_outer=True):
-    """
-    Plots the interior collocation points for the simplified viscous NACA PINN.
-    """
-    tag = _tag(m, p, t)
-    if coloc_path is None:
-        coloc_path = f'data/coloc_points_aoa_{tag}.npz'
-
-    if not os.path.isfile(coloc_path):
-        print(f"No saved points found at {coloc_path}. Run training first!")
-        return
-
-    print(f"Loading collocation points from {coloc_path}")
-    data = np.load(coloc_path)
-    x_coloc, y_coloc = data['x'], data['y']
-
-    # Airfoil boundary (closed loop for fill/outline)
-    x_bnd, y_bnd, _ = generate_naca_polygon(num_points=500, m=m, p=p, t=t, c=1.0)
-    x_bnd_np = x_bnd.cpu().numpy().flatten()
-    y_bnd_np = y_bnd.cpu().numpy().flatten()
-    x_bnd_np = np.append(x_bnd_np, x_bnd_np[0])
-    y_bnd_np = np.append(y_bnd_np, y_bnd_np[0])
-
-    fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(16, 7))
-    fig.suptitle(f'PINN Collocation Point Distribution | NACA {tag} (Re Range={int(Re_min)}-{int(Re_max)})',
-                 fontsize=14, fontweight='bold')
-
-    for ax, xlim, ylim, title in [
-        (ax1, (-2.1, 5.1), (-3.1, 3.1), 'Full Domain'),
-        (ax2, (-0.5, 1.5), (-0.8, 0.8), 'Near-Field Distribution'),
-    ]:
-        ax.scatter(x_coloc, y_coloc, s=3, c='steelblue', alpha=0.4, label='Interior Collocation')
-
-        if show_outer:
-            x_in, y_in, x_ceil, y_ceil, x_floor, y_floor, x_out, y_out = generate_outer_boundaries(800)
-            for xb, yb, lbl, colour in [
-                (x_in, y_in, 'Inlet', 'seagreen'),
-                (x_ceil, y_ceil, 'Ceiling', 'darkorange'),
-                (x_floor, y_floor, 'Floor', 'darkorange'),
-                (x_out, y_out, 'Outlet', 'purple'),
-            ]:
-                ax.scatter(xb.cpu().numpy(), yb.cpu().numpy(), s=4, alpha=0.5,
-                           c=colour, label=lbl)
-
-        ax.fill(x_bnd_np, y_bnd_np, color='white', edgecolor='black', linewidth=1.5,
-                zorder=5, label='Airfoil')
-
-        ax.set_title(title)
-        ax.set_aspect('equal')
-        ax.set_xlim(*xlim)
-        ax.set_ylim(*ylim)
-
-    # de-duplicate legend entries (ceiling/floor share a colour/label pair)
-    handles, labels = ax1.get_legend_handles_labels()
-    seen = dict(zip(labels, handles))
-    ax1.legend(seen.values(), seen.keys(), loc='upper right', fontsize=8, ncol=2)
-
-    os.makedirs('figures', exist_ok=True)
-    out_path = f'figures/collocation_distribution_{tag}_Re{int(Re_min)}_{int(Re_max)}.png'
-    plt.tight_layout()
-    plt.savefig(out_path, dpi=150, bbox_inches='tight')
-    print(f"Saved {out_path}")
-    plt.close(fig)
-
-
-if __name__ == "__main__":
-    plot_domain(m=0.0, p=0.0, t=0.12, Re_min=200.0, Re_max=2000)
-    # plot_domain(m=0.02, p=0.4, t=0.12, Re=200.0)
+# 3. Cl slope
+al = np.array(A.EVAL_ALPHAS)
+cl_op = np.array([A.operator_loads(model, a)["Cl"] for a in al])
+cl_cfd = np.array([A.cfd_loads(a)["Cl"] for a in al])
+print("\n3. dCl/dalpha per degree between neighbouring angles")
+print(f"   {'interval':>10} {'operator':>9} {'OpenFOAM':>9}")
+for i in range(len(al) - 1):
+    dd = al[i + 1] - al[i]
+    print(f"   {al[i]:+4.0f}->{al[i+1]:+3.0f} {(cl_op[i+1]-cl_op[i])/dd:9.4f} {(cl_cfd[i+1]-cl_cfd[i])/dd:9.4f}")

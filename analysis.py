@@ -5,7 +5,7 @@
 4. Cost & inference
 """
 import os
-import re
+import csv
 import time
 import numpy as np
 import pyvista as pv
@@ -14,7 +14,7 @@ import torch
 import matplotlib.pyplot as plt
 
 from naca_operator import (ViscousOperator, generate_naca_polygon, generate_collocation_points,
-                           VTK_FILES, device)
+                           device)
 
 RE = 200.0
 NU = 1.0 / RE
@@ -28,18 +28,23 @@ CHECKPOINT = "data/operator_lbfgs_0012.pth"  # or data/operator_minibatch_0012.p
 # Alphas for each analysis (degrees)
 EVAL_ALPHAS = [-9.0, -6.0, -3.0, 0.0, 3.0, 6.0, 9.0]
 GAP_GROUPS = {                                # alpha sets for the generalisation check
-    "PDE-grid alphas": [-6.0, -3.0, 0.0, 3.0, 6.0],     # all lie on the 21-point linspace used in training
-    "Off-grid alphas": [-4.5, -1.5, 1.5, 4.5],          # between grid points (step is 0.6 deg)
-    "Extrapolated":    [-9.0, 9.0],
+    # naca_operator.py: PDE-loss grid has step 0.5 deg and EXCLUDES +-3 +- 0.75 deg (HELD_OUT)
+    "PDE-grid alphas":    [-6.0, -4.5, -2.0, 0.0, 2.0, 4.5, 6.0],   # on the training grid
+    "Between grid pts":   [-5.25, -1.25, 1.25, 5.25],               # off-grid but near other PDE angles
+    "Held-out (no PDE)":  [-3.0, 3.0],                              # inside the excluded window
+    "Extrapolated":       [-9.0, 9.0],
 }
-LOAD_ALPHAS = [-6.0, 0.0, 6.0]                # alphas with OpenFOAM reference data
 
-# EDIT: forces.dat per alpha (and optionally the full-field VTK, to count CFD cells)
-FORCES = {a: f"/alpha_{int(a)}/forces.dat" for a in LOAD_ALPHAS}
-FIELD_VTK = {a: None for a in LOAD_ALPHAS}    # e.g. {-6.0: "data/openFOAM_alpha_-6.vtk", ...}
+LOAD_ALPHAS = EVAL_ALPHAS                     # OpenFOAM reference now exists for all seven angles
+
+# OpenFOAM reference data, produced by post_forces.py (wind axes, normalised by the true extrusion depth)
+RESULTS = "results"
+FORCES_CSV = f"{RESULTS}/force_coefficients_wind_axes.csv"   # Cd, Cd_press, Cd_visc, Cl, Cm per alpha
+SURFACE_CSV = lambda a: f"{RESULTS}/surface_alpha_{int(a)}.csv"   # x, y, Cp, Ctau_x, Ctau_y per airfoil face
+FIELD_VTK = {a: None for a in LOAD_ALPHAS}    # optional full-field VTKs (only used to count CFD cells)
 
 # True : report Cd/Cl in wind axes (drag along the freestream (cos a, sin a), lift perpendicular)
-# False: report raw body-frame x/y force coefficients
+# (the OpenFOAM CSV is always wind axes, so leave this True)
 WIND_AXES = True
 
 
@@ -157,46 +162,95 @@ def operator_loads(model, alpha_deg):
                 xm=xm, ym=ym, Cp=2 * p, Cf=cf)
 
 def cfd_loads(alpha_deg):
-    mesh = pv.read(VTK_FILES[alpha_deg])
-    h = mesh.bounds[5] - mesh.bounds[4]                 # extrusion depth (forceCoeffs used Aref=1)
-    last = [l for l in open(FORCES[alpha_deg]) if l.strip() and not l.startswith("#")][-1]
-    n = [float(v) for v in re.findall(r"[-+]?\d*\.?\d+(?:[eE][-+]?\d+)?", last)]
-    assert len(n) == 13, f"forces.dat row has {len(n)} numbers, expected 13"
-    Fp, Fv = np.array(n[1:3]) / h, np.array(n[4:6]) / h  # raw body-frame (x, y) forces
-    Dp, Lp = to_axes(*Fp, alpha_deg)
-    Dv, Lv = to_axes(*Fv, alpha_deg)
-    M = (n[9] + n[12]) / h
-    out = dict(depth=h, Cd=2 * (Dp + Dv), Cd_p=2 * Dp, Cd_v=2 * Dv, Cl=2 * (Lp + Lv), Cm=2 * M)
-    pts = np.round(mesh.cell_centers().points[:, :2], 8)
-    pts, ui = np.unique(pts, axis=0, return_index=True)
-    keep = ~((pts[:, 0] > 0.999) & (np.abs(pts[:, 1]) < 1e-3))
-    out.update(x=pts[keep, 0], y=pts[keep, 1], Cp=2 * np.asarray(mesh.cell_data["p"]).ravel()[ui][keep])
-    if "wallShearStress" in mesh.array_names:
-        out["Cf"] = -2 * np.asarray(mesh.cell_data["wallShearStress"])[ui][keep][:, 0]
+    """OpenFOAM reference: integrated loads from the CSV, surface Cp / Cf from the per-alpha surface file."""
+    assert WIND_AXES, "OpenFOAM reference CSV is in wind axes; set WIND_AXES = True"
+    with open(FORCES_CSV) as f:
+        rows = {float(r["alpha"]): r for r in csv.DictReader(f)}
+    r = rows[float(alpha_deg)]
+    out = {k: float(r[k]) for k in ("Cd", "Cd_press", "Cd_visc", "Cl", "Cm")}
+    out["Cd_p"], out["Cd_v"] = out["Cd_press"], out["Cd_visc"]
+    x, y, cp, tx, ty = np.loadtxt(SURFACE_CSV(alpha_deg), delimiter=",", skiprows=1).T
+    keep = ~((x > 0.999) & (np.abs(y) < 1e-3))          # drop the trailing-edge face
+    # wall shear is tangential, so |tau| signed by its x-component matches the operator's Cf convention
+    out.update(x=x[keep], y=y[keep], Cp=cp[keep], Cf=(np.hypot(tx, ty) * np.sign(tx))[keep])
     return out
 
+def plot_surface(a, cfd, r):
+    fig, ax = plt.subplots(1, 2, figsize=(11, 4))
+    up, lo = cfd["y"] >= 0, cfd["y"] < 0
+    top = r["ym"] >= 0
+    for k, (name, key) in enumerate((("Cp", "Cp"), ("Cf (tangential)", "Cf"))):
+        ax[k].plot(cfd["x"][up], cfd[key][up], "k.", ms=3, label="OpenFOAM upper")
+        ax[k].plot(cfd["x"][lo], cfd[key][lo], ".", color="grey", ms=3, label="OpenFOAM lower")
+        ax[k].plot(r["xm"][top], r[key][top], lw=1.2, label="Operator upper")
+        ax[k].plot(r["xm"][~top], r[key][~top], lw=1.2, ls="--", label="Operator lower")
+        ax[k].set_xlabel("x"); ax[k].set_ylabel(name); ax[k].legend()
+    ax[0].invert_yaxis()
+    fig.suptitle(f"NACA 0012, alpha={a:+.0f} deg ({regime(a)}): surface Cp and Cf"); fig.tight_layout()
+    fig.savefig(f"figures/loads_operator_a{int(a)}.png", dpi=200); plt.close(fig)
+
+def plot_sweep(model, rows):
+    """Operator load curves over a fine alpha sweep vs the seven OpenFOAM points."""
+    al = np.linspace(-10, 10, 41)
+    op = [operator_loads(model, a) for a in al]
+    keys = ("Cl", "Cd", "Cd_p", "Cd_v", "Cm")
+    C = {k: np.array([o[k] for o in op]) for k in keys}
+    fa = np.array([r[0] for r in rows])
+    F = {k: np.array([r[1][k] for r in rows]) for k in keys}
+    mk = {"trained": "o", "interp": "s", "extrap": "^"}
+    fig, ax = plt.subplots(2, 2, figsize=(11, 8))
+    panels = [(ax[0, 0], ["Cl"], "Cl"), (ax[0, 1], ["Cd", "Cd_p", "Cd_v"], "Cd (total, pressure, viscous)"),
+              (ax[1, 0], ["Cm"], "Cm (about x/c = 0.25)")]
+    for axx, ks, yl in panels:
+        for i, k in enumerate(ks):
+            axx.plot(al, C[k], lw=1.5, color=f"C{i}", label=f"Operator {k}")
+            for reg, m in mk.items():
+                sel = np.array([regime(a) == reg for a in fa])
+                if sel.any():
+                    axx.plot(fa[sel], F[k][sel], m, color="k", mfc="none" if i else "k", ms=6,
+                             label=f"OpenFOAM ({reg})" if i == 0 else None)
+        axx.axvspan(ALPHA_MIN, ALPHA_MAX, color="0.9", zorder=0)
+        axx.set_xlabel("alpha (deg)"); axx.set_ylabel(yl); axx.legend(fontsize=7)
+    axp = ax[1, 1]
+    axp.plot(C["Cd"], C["Cl"], lw=1.5, label="Operator"); axp.plot(F["Cd"], F["Cl"], "ko", label="OpenFOAM")
+    axp.set_xlabel("Cd"); axp.set_ylabel("Cl"); axp.set_title("Drag polar"); axp.legend()
+    fig.suptitle("NACA 0012 integrated loads vs alpha (shaded = training range)"); fig.tight_layout()
+    fig.savefig("figures/loads_sweep.png", dpi=200); plt.close(fig)
+
 def aero_report(model):
-    print(f"\n3. AERODYNAMIC LOADS ({'wind' if WIND_AXES else 'body'} axes)")
-    print(f"   {'':<16}{'Cd':>9}{'Cd_press':>10}{'Cd_visc':>9}{'Cl':>9}{'Cm':>9}")
+    print(f"\n3. AERODYNAMIC LOADS ({'wind' if WIND_AXES else 'body'} axes), operator minus OpenFOAM")
+    print(f"   {'':<18}{'regime':>8}{'Cd':>9}{'Cd_press':>10}{'Cd_visc':>9}{'Cl':>9}{'Cm':>10}")
     os.makedirs("figures", exist_ok=True)
+    rows = []
     for a in LOAD_ALPHAS:
-        if not os.path.exists(FORCES[a]):
-            print(f"   alpha={a:+.0f}: {FORCES[a]} not found, skipping (edit FORCES)")
-            break
-        cfd, r = cfd_loads(a), operator_loads(model, a)
-        print(f"   {'OpenFOAM a=%+.0f' % a:<16}{cfd['Cd']:9.4f}{cfd['Cd_p']:10.4f}{cfd['Cd_v']:9.4f}{cfd['Cl']:9.4f}{cfd['Cm']:9.4f}")
-        print(f"   {'Operator a=%+.0f' % a:<16}{r['Cd']:9.4f}{r['Cd_p']:10.4f}{r['Cd_v']:9.4f}{r['Cl']:9.4f}{r['Cm']:9.4f}")
-        fig, ax = plt.subplots(1, 2, figsize=(11, 4))
-        ax[0].plot(cfd["x"], cfd["Cp"], "k.", ms=2, label="OpenFOAM")
-        if "Cf" in cfd: ax[1].plot(cfd["x"], cfd["Cf"], "k.", ms=2, label="OpenFOAM")
-        top = r["ym"] >= 0
-        ax[0].plot(r["xm"][top], r["Cp"][top], lw=1, label="Operator (upper)")
-        ax[0].plot(r["xm"][~top], r["Cp"][~top], lw=1, ls="--", label="Operator (lower)")
-        ax[1].plot(r["xm"][top], r["Cf"][top], lw=1, label="Operator (upper)")
-        ax[0].invert_yaxis(); ax[0].set_xlabel("x"); ax[0].set_ylabel("Cp"); ax[0].legend()
-        ax[1].set_xlabel("x"); ax[1].set_ylabel("Cf (tangential)"); ax[1].legend()
-        fig.suptitle(f"NACA 0012, alpha={a:+.0f} deg: surface Cp and Cf"); fig.tight_layout()
-        fig.savefig(f"figures/loads_operator_a{int(a)}.png", dpi=200); plt.close(fig)
+        try:
+            cfd = cfd_loads(a)
+        except (FileNotFoundError, KeyError) as e:
+            print(f"   alpha={a:+.0f}: reference data missing ({e}), skipping"); continue
+        r = operator_loads(model, a)
+        f = lambda d: (d["Cd"], d["Cd_p"], d["Cd_v"], d["Cl"], d["Cm"])
+        print(f"   {'OpenFOAM a=%+.0f' % a:<18}{regime(a):>8}{cfd['Cd']:9.4f}{cfd['Cd_p']:10.4f}{cfd['Cd_v']:9.4f}{cfd['Cl']:9.4f}{cfd['Cm']:10.5f}")
+        print(f"   {'Operator a=%+.0f' % a:<18}{'':>8}{r['Cd']:9.4f}{r['Cd_p']:10.4f}{r['Cd_v']:9.4f}{r['Cl']:9.4f}{r['Cm']:10.5f}")
+        e = np.array(f(r)) - np.array(f(cfd))
+        print(f"   {'  difference':<18}{'':>8}{e[0]:+9.4f}{e[1]:+10.4f}{e[2]:+9.4f}{e[3]:+9.4f}{e[4]:+10.5f}")
+        rows.append((a, cfd, r))
+        plot_surface(a, cfd, r)
+    if not rows:
+        return
+    print("\n   Mean |operator - OpenFOAM| by regime (Cd, Cl, Cm absolute; Cd_visc as % of OpenFOAM)")
+    print(f"   {'regime':<10}{'n':>3}{'|dCd|':>9}{'|dCl|':>9}{'|dCm|':>10}{'dCd_visc %':>12}")
+    for reg in ("trained", "interp", "extrap"):
+        sel = [(c, r) for a, c, r in rows if regime(a) == reg]
+        if not sel: continue
+        d = lambda k: np.mean([abs(r[k] - c[k]) for c, r in sel])
+        pv_ = np.mean([100 * abs(r["Cd_v"] - c["Cd_v"]) / c["Cd_v"] for c, r in sel])
+        print(f"   {reg:<10}{len(sel):3d}{d('Cd'):9.4f}{d('Cl'):9.4f}{d('Cm'):10.5f}{pv_:12.1f}")
+    with open("figures/loads_comparison.csv", "w", newline="") as fh:
+        w = csv.writer(fh); w.writerow(["alpha", "regime", "source", "Cd", "Cd_press", "Cd_visc", "Cl", "Cm"])
+        for a, c, r in rows:
+            for src, d in (("openfoam", c), ("operator", r)):
+                w.writerow([a, regime(a), src, d["Cd"], d["Cd_p"], d["Cd_v"], d["Cl"], d["Cm"]])
+    plot_sweep(model, rows)
 
 
 # --- 4. Cost & inference ---
