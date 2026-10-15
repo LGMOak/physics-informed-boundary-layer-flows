@@ -23,7 +23,7 @@ X_RANGE, Y_RANGE = (-2.0, 5.0), (-3.0, 3.0)
 NEAR_WALL = 0.15
 XC = 0.25                                   # moment reference point (CofR in controlDict)
 ALPHA_MIN, ALPHA_MAX = -6.0, 6.0            # training range
-CHECKPOINT = "data/operator_minibatch_0012_shear.pth"  # or data/operator_minibatch_0012.pth
+CHECKPOINT = "data/operator_minibatch_0012.pth"
 
 # Alphas for each analysis (degrees)
 EVAL_ALPHAS = [-9.0, -6.0, -3.0, 0.0, 3.0, 6.0, 9.0]
