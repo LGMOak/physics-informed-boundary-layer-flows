@@ -9,11 +9,16 @@ import shapely
 
 from naca_operator import (ViscousOperator, generate_naca_polygon, device,
                             generate_collocation_points, generate_outer_boundaries,
-                            compute_loss, VTK_FILES)
+                            compute_loss)
 
 REFERENCE_VELOCITY = 1.0
 REFERENCE_PRESSURE = 0.5 * REFERENCE_VELOCITY ** 2
 
+VTK_FILES = {
+    -6.0: "data/airfoil_alpha_-6_3112.vtk",
+     0.0: "data/airfoil_alpha_0_3133.vtk",
+     6.0: "data/airfoil_alpha_6_3093.vtk"
+}
 
 # ---------------------------------------------------------------------------
 # Rotation helpers
@@ -471,7 +476,7 @@ def compare_foam_and_operator(vtk_path, model_path, test_alpha_deg, tag,
 if __name__ == "__main__":
     TAG = "0012"
     ALPHA_MIN, ALPHA_MAX = -6.0, 6.0
-    MODEL_PATH = f"data/operator_lbfgs_{TAG}.pth"
+    MODEL_PATH = f"data/operator_minibatch_0012_shear.pth"
 
     # 1. Metrics vs ground truth at EVERY alpha you have Re=200 OpenFOAM for
     #    (trained -6/0/6, interpolation -4/-2/2/4, extrapolation -10/-8/8/10).

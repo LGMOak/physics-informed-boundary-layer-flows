@@ -23,7 +23,7 @@ X_RANGE, Y_RANGE = (-2.0, 5.0), (-3.0, 3.0)
 NEAR_WALL = 0.15
 XC = 0.25                                   # moment reference point (CofR in controlDict)
 ALPHA_MIN, ALPHA_MAX = -6.0, 6.0            # training range
-CHECKPOINT = "data/operator_lbfgs_0012.pth"  # or data/operator_minibatch_0012.pth
+CHECKPOINT = "data/operator_minibatch_0012_shear.pth"  # or data/operator_minibatch_0012.pth
 
 # Alphas for each analysis (degrees)
 EVAL_ALPHAS = [-9.0, -6.0, -3.0, 0.0, 3.0, 6.0, 9.0]
@@ -144,20 +144,31 @@ def to_axes(Fx, Fy, alpha_deg):
     c, s = np.cos(np.deg2rad(alpha_deg)), np.sin(np.deg2rad(alpha_deg))
     return Fx * c + Fy * s, -Fx * s + Fy * c        # (drag, lift)
 
+
 def operator_loads(model, alpha_deg):
     xb, yb, _ = foil_ring()
     xm, ym, ds, nx, ny, tx, ty = ring_geometry(xb, yb)
+
+    # 1. Mask out the blunt trailing-edge face from the analytical polygon
+    keep = xm < 0.998
+    xm, ym, ds, nx, ny, tx, ty = (arr[keep] for arr in (xm, ym, ds, nx, ny, tx, ty))
+
+    # 2. Evaluate derivatives only on the retained geometric segments
     g = derivatives(model, alpha_deg, xm, ym, second=False)
     p, ux, uy, vx, vy = (as_np(g[k]) for k in ("p", "ux", "uy", "vx", "vy"))
+
     tvx = NU * (2 * ux * nx + (uy + vx) * ny)
     tvy = NU * ((uy + vx) * nx + 2 * vy * ny)
     tpx, tpy = -p * nx, -p * ny
+
     Fp = np.array([np.sum(tpx * ds), np.sum(tpy * ds)])
     Fv = np.array([np.sum(tvx * ds), np.sum(tvy * ds)])
     M = np.sum(((xm - XC) * (tpy + tvy) - ym * (tpx + tvx)) * ds)
+
     Dp, Lp = to_axes(*Fp, alpha_deg)
     Dv, Lv = to_axes(*Fv, alpha_deg)
     cf = 2 * (tvx * tx + tvy * ty) * np.sign(tx + 1e-12)
+
     return dict(Cd=2 * (Dp + Dv), Cd_p=2 * Dp, Cd_v=2 * Dv, Cl=2 * (Lp + Lv), Cm=2 * M,
                 xm=xm, ym=ym, Cp=2 * p, Cf=cf)
 
@@ -170,7 +181,7 @@ def cfd_loads(alpha_deg):
     out = {k: float(r[k]) for k in ("Cd", "Cd_press", "Cd_visc", "Cl", "Cm")}
     out["Cd_p"], out["Cd_v"] = out["Cd_press"], out["Cd_visc"]
     x, y, cp, tx, ty = np.loadtxt(SURFACE_CSV(alpha_deg), delimiter=",", skiprows=1).T
-    keep = ~((x > 0.999) & (np.abs(y) < 1e-3))          # drop the trailing-edge face
+    keep = x < 0.998
     # wall shear is tangential, so |tau| signed by its x-component matches the operator's Cf convention
     out.update(x=x[keep], y=y[keep], Cp=cp[keep], Cf=(np.hypot(tx, ty) * np.sign(tx))[keep])
     return out
