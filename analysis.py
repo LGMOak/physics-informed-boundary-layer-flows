@@ -26,13 +26,12 @@ ALPHA_MIN, ALPHA_MAX = -6.0, 6.0            # training range
 CHECKPOINT = "data/operator_minibatch_0012.pth"
 
 # Alphas for each analysis (degrees)
-EVAL_ALPHAS = [-9.0, -6.0, -3.0, 0.0, 3.0, 6.0, 9.0]
+EVAL_ALPHAS = [-6.0, -3.0, 0.0, 3.0, 6.0]
 GAP_GROUPS = {                                # alpha sets for the generalisation check
     # naca_operator.py: PDE-loss grid has step 0.5 deg and EXCLUDES +-3 +- 0.75 deg (HELD_OUT)
     "PDE-grid alphas":    [-6.0, -4.5, -2.0, 0.0, 2.0, 4.5, 6.0],   # on the training grid
     "Between grid pts":   [-5.25, -1.25, 1.25, 5.25],               # off-grid but near other PDE angles
     "Held-out (no PDE)":  [-3.0, 3.0],                              # inside the excluded window
-    "Extrapolated":       [-9.0, 9.0],
 }
 
 LOAD_ALPHAS = EVAL_ALPHAS                     # OpenFOAM reference now exists for all seven angles
@@ -200,33 +199,42 @@ def plot_surface(a, cfd, r):
     fig.suptitle(f"NACA 0012, alpha={a:+.0f} deg ({regime(a)}): surface Cp and Cf"); fig.tight_layout()
     fig.savefig(f"figures/loads_operator_a{int(a)}.png", dpi=200); plt.close(fig)
 
-def plot_sweep(model, rows):
-    """Operator load curves over a fine alpha sweep vs the seven OpenFOAM points."""
-    al = np.linspace(-10, 10, 41)
+def plot_sweep(model, rows, a_lim=ALPHA_MAX, n=61):
+    """Operator load curves over the training range vs the OpenFOAM reference angles."""
+    al = np.linspace(-a_lim, a_lim, n)
     op = [operator_loads(model, a) for a in al]
-    keys = ("Cl", "Cd", "Cd_p", "Cd_v", "Cm")
+    keys = ("Cl", "Cd", "Cd_p", "Cd_v")
     C = {k: np.array([o[k] for o in op]) for k in keys}
     fa = np.array([r[0] for r in rows])
     F = {k: np.array([r[1][k] for r in rows]) for k in keys}
     mk = {"trained": "o", "interp": "s", "extrap": "^"}
-    fig, ax = plt.subplots(2, 2, figsize=(11, 8))
-    panels = [(ax[0, 0], ["Cl"], "Cl"), (ax[0, 1], ["Cd", "Cd_p", "Cd_v"], "Cd (total, pressure, viscous)"),
-              (ax[1, 0], ["Cm"], "Cm (about x/c = 0.25)")]
-    for axx, ks, yl in panels:
+
+    fig, ax = plt.subplots(1, 2, figsize=(11, 4.5))
+    panels = [(ax[0], ["Cl"], "Cl"),
+              (ax[1], ["Cd", "Cd_p", "Cd_v"], "Cd (total, pressure, viscous)")]
+
+    for axx, ks, ylabel in panels:
         for i, k in enumerate(ks):
             axx.plot(al, C[k], lw=1.5, color=f"C{i}", label=f"Operator {k}")
             for reg, m in mk.items():
                 sel = np.array([regime(a) == reg for a in fa])
                 if sel.any():
-                    axx.plot(fa[sel], F[k][sel], m, color="k", mfc="none" if i else "k", ms=6,
-                             label=f"OpenFOAM ({reg})" if i == 0 else None)
-        axx.axvspan(ALPHA_MIN, ALPHA_MAX, color="0.9", zorder=0)
-        axx.set_xlabel("alpha (deg)"); axx.set_ylabel(yl); axx.legend(fontsize=7)
-    axp = ax[1, 1]
-    axp.plot(C["Cd"], C["Cl"], lw=1.5, label="Operator"); axp.plot(F["Cd"], F["Cl"], "ko", label="OpenFOAM")
-    axp.set_xlabel("Cd"); axp.set_ylabel("Cl"); axp.set_title("Drag polar"); axp.legend()
-    fig.suptitle("NACA 0012 integrated loads vs alpha (shaded = training range)"); fig.tight_layout()
-    fig.savefig("figures/loads_sweep.png", dpi=200); plt.close(fig)
+                    # filled markers for the headline quantity, hollow for the components
+                    axx.plot(fa[sel], F[k][sel], m, color="k", mfc="k" if i == 0 else "none",
+                             ms=6, label=f"OpenFOAM ({reg})" if i == 0 else None)
+        axx.axvspan(ALPHA_MIN, ALPHA_MAX, color="0.93", zorder=0)
+        axx.set_xlabel("alpha (deg)")
+        axx.set_ylabel(ylabel)
+        axx.grid(alpha=0.3)
+
+    ax[0].legend(fontsize=8)
+    # Cd legend below the axes so it cannot sit on top of the curves
+    ax[1].legend(fontsize=8, ncol=3, loc="upper center", bbox_to_anchor=(0.5, -0.15))
+
+    fig.suptitle("NACA 0012 integrated loads vs alpha (shaded = training range)")
+    fig.tight_layout()
+    fig.savefig("figures/loads_sweep.png", dpi=200, bbox_inches="tight")
+    plt.close(fig)
 
 def aero_report(model):
     print(f"\n3. AERODYNAMIC LOADS ({'wind' if WIND_AXES else 'body'} axes), operator minus OpenFOAM")

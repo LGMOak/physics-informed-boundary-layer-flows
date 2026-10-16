@@ -374,11 +374,11 @@ def compute_loss(model, aoa_coloc, x_coloc, y_coloc,
     loss_mom_y = F.huber_loss(res_mom_y, torch.zeros_like(res_mom_y), delta=1.0, reduction='none')
     loss_pde = torch.mean(coloc_weights * (loss_cont + loss_mom_x + loss_mom_y))
 
-    # 2. Wall (No-Slip)
+    # Wall (No-Slip)
     u_b, v_b, _ = model(alpha_bnd, x_bnd, y_bnd)
     loss_wall = torch.mean(u_b ** 2 + v_b ** 2)
 
-    # 3. Outer Boundaries
+    # Outer Boundaries
     u_in, v_in, _ = model(alpha_in, x_in, y_in)
     loss_inlet = torch.mean((u_in - torch.cos(alpha_in)) ** 2 + (v_in - torch.sin(alpha_in)) ** 2)
 
@@ -392,7 +392,7 @@ def compute_loss(model, aoa_coloc, x_coloc, y_coloc,
     v_o_x = torch.autograd.grad(v_o, x_out, torch.ones_like(v_o), create_graph=True)[0]
     loss_out = torch.mean(p_o ** 2 + u_o_x ** 2 + v_o_x ** 2)
 
-    # 4. Exact CFD Surface Data Loss
+    # Exact CFD Surface Data Loss
     loss_data = torch.tensor(0.0, device=device)
     if cfd_targets is not None:
         for a_tensor, x_c, y_c, p_true in cfd_targets.values():
