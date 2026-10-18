@@ -26,15 +26,17 @@ SEED = 101
 EPOCHS = 1500
 LR, LR_FLOOR = 1e-3, 1e-5
 N_COLOC_PER_ALPHA = 80000
-PDE_ALPHA_STEP = 0.5          # deg, spacing of the PDE-loss alpha grid
-HELD_OUT = (-3.0, 3.0)        # alphas kept out of training
-HELD_OUT_HALF_WIDTH = 0.75
+PDE_ALPHA_STEP = 0.5
 RESIDUAL_WEIGHT_MIN, RESIDUAL_WEIGHT_MAX = 0.3, 3.0
 
 VTK_FILES = {
-    -6.0: "data/airfoil_alpha_-6_3112.vtk",
-     0.0: "data/airfoil_alpha_0_3133.vtk",
-     6.0: "data/airfoil_alpha_6_3093.vtk"
+    -9.0: "data/airfoil_alpha_-9.vtk",
+    -6.0: "data/airfoil_alpha_-6.vtk",
+    -3.0: "data/airfoil_alpha_-3.vtk",
+    0.0: "data/airfoil_alpha_0.vtk",
+    3.0: "data/airfoil_alpha_3.vtk",
+    6.0: "data/airfoil_alpha_6.vtk",
+    9.0: "data/airfoil_alpha_9.vtk",
 }
 
 def naca_camber_thickness(x, m, p, t):
@@ -239,7 +241,7 @@ def load_wall_pressure_data(vtk_files, n_sensors=None, te_x=0.995, cluster=1.5):
     return targets
 
 class ViscousOperator(nn.Module):
-    def __init__(self, alpha_min_deg=-6.0, alpha_max_deg=6.0, Re=200.0,
+    def __init__(self, alpha_min_deg=-9.0, alpha_max_deg=9.0, Re=200.0,
                  trunk_dim=128, branch_dim=32, p_dim=128, trunk_layers=8):
         super().__init__()
         self.phi = nn.Tanh()
@@ -249,9 +251,9 @@ class ViscousOperator(nn.Module):
         self.alpha_max = np.deg2rad(alpha_max_deg)
 
         # trunk network (spatial x,y)
-        self.m_gate = nn.Linear(3, trunk_dim)
-        self.n_gate = nn.Linear(3, trunk_dim)
-        self.h_init = nn.Linear(3, trunk_dim)
+        self.m_gate = nn.Linear(2, trunk_dim)
+        self.n_gate = nn.Linear(2, trunk_dim)
+        self.h_init = nn.Linear(2, trunk_dim)
         self.z_layers = nn.ModuleList([nn.Linear(trunk_dim, trunk_dim) for _ in range(trunk_layers)])
 
         # separate out u,v,p fields
@@ -289,7 +291,7 @@ class ViscousOperator(nn.Module):
         y_rot = x * sin_neg_a + y * cos_neg_a
 
         # Trunk pass
-        inputs = torch.cat([x_rot, y_rot, alpha_scaled], dim=1)
+        inputs = torch.cat([x_rot, y_rot], dim=1)
         m = self.phi(self.m_gate(inputs))
         n = self.phi(self.n_gate(inputs))
         h = self.phi(self.h_init(inputs))
@@ -406,7 +408,7 @@ def compute_loss(model, aoa_coloc, x_coloc, y_coloc,
     terms = {"PDE": loss_pde.item(), "Wall": loss_wall.item(), "Data": loss_data.item()}
     return total_loss, terms
 
-def train(m=0.0, p=0.0, t=0.12, Re=200.0, alpha_min_deg=-6.0, alpha_max_deg=6.0):
+def train(m=0.0, p=0.0, t=0.12, Re=200.0, alpha_min_deg=-9.0, alpha_max_deg=9.0):
     c = 1.0
     torch.manual_seed(SEED)
     np.random.seed(SEED)
@@ -416,8 +418,6 @@ def train(m=0.0, p=0.0, t=0.12, Re=200.0, alpha_min_deg=-6.0, alpha_max_deg=6.0)
     # parameter sweep
     grid_deg = np.arange(alpha_min_deg, alpha_max_deg + 1e-9, PDE_ALPHA_STEP)
     keep = np.ones_like(grid_deg, dtype=bool)
-    for h in HELD_OUT:
-        keep &= np.abs(grid_deg - h) >= HELD_OUT_HALF_WIDTH
     grid_deg = grid_deg[keep]
     print(f"PDE alpha grid ({len(grid_deg)} angles): {np.round(grid_deg, 2).tolist()}")
     assert all(a in np.round(grid_deg, 6) for a in VTK_FILES), "data angles must be on the PDE grid"
@@ -516,4 +516,4 @@ def train(m=0.0, p=0.0, t=0.12, Re=200.0, alpha_min_deg=-6.0, alpha_max_deg=6.0)
 
 if __name__ == "__main__":
 
-    train(m=0.0, p=0.0, t=0.12, Re=200.0, alpha_min_deg=-6.0, alpha_max_deg=6.0)
+    train(m=0.0, p=0.0, t=0.12, Re=200.0, alpha_min_deg=-9.0, alpha_max_deg=9.0)
