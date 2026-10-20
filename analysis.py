@@ -22,11 +22,11 @@ M_, P_, T_ = 0.0, 0.0, 0.12
 X_RANGE, Y_RANGE = (-2.0, 5.0), (-3.0, 3.0)
 NEAR_WALL = 0.15
 XC = 0.25                                   # moment reference point (CofR in controlDict)
-ALPHA_MIN, ALPHA_MAX = -6.0, 6.0            # training range
+ALPHA_MIN, ALPHA_MAX = -9.0, 9.0            # training range
 CHECKPOINT = "data/operator_minibatch_0012.pth"
 
 # Alphas for each analysis (degrees)
-EVAL_ALPHAS = [-6.0, -3.0, 0.0, 3.0, 6.0]
+EVAL_ALPHAS = [-9.0, -6.0, -3.0, 0.0, 3.0, 6.0, 9.0]
 GAP_GROUPS = {                                # alpha sets for the generalisation check
     # naca_operator.py: PDE-loss grid has step 0.5 deg and EXCLUDES +-3 +- 0.75 deg (HELD_OUT)
     "PDE-grid alphas":    [-6.0, -4.5, -2.0, 0.0, 2.0, 4.5, 6.0],   # on the training grid

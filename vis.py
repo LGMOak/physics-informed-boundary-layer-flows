@@ -15,9 +15,13 @@ REFERENCE_VELOCITY = 1.0
 REFERENCE_PRESSURE = 0.5 * REFERENCE_VELOCITY ** 2
 
 VTK_FILES = {
-    -6.0: "data/airfoil_alpha_-6_3112.vtk",
-     0.0: "data/airfoil_alpha_0_3133.vtk",
-     6.0: "data/airfoil_alpha_6_3093.vtk"
+    -9.0: "data/airfoil_alpha_-9.vtk",
+    -6.0: "data/airfoil_alpha_-6.vtk",
+    -3.0: "data/airfoil_alpha_-3.vtk",
+     0.0: "data/airfoil_alpha_0.vtk",
+     3.0: "data/airfoil_alpha_-3.vtk",
+     6.0: "data/airfoil_alpha_6.vtk",
+    9.0: "data/airfoil_alpha_9.vtk",
 }
 
 # ---------------------------------------------------------------------------

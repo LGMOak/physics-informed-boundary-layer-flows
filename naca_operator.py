@@ -23,7 +23,7 @@ FLOOR_PROB = 0.20
 
 # Training schedule
 SEED = 101
-EPOCHS = 1500
+EPOCHS = 1000
 LR, LR_FLOOR = 1e-3, 1e-5
 N_COLOC_PER_ALPHA = 80000
 PDE_ALPHA_STEP = 0.5
@@ -251,9 +251,9 @@ class ViscousOperator(nn.Module):
         self.alpha_max = np.deg2rad(alpha_max_deg)
 
         # trunk network (spatial x,y)
-        self.m_gate = nn.Linear(2, trunk_dim)
-        self.n_gate = nn.Linear(2, trunk_dim)
-        self.h_init = nn.Linear(2, trunk_dim)
+        self.m_gate = nn.Linear(3, trunk_dim)
+        self.n_gate = nn.Linear(3, trunk_dim)
+        self.h_init = nn.Linear(3, trunk_dim)
         self.z_layers = nn.ModuleList([nn.Linear(trunk_dim, trunk_dim) for _ in range(trunk_layers)])
 
         # separate out u,v,p fields
@@ -291,7 +291,7 @@ class ViscousOperator(nn.Module):
         y_rot = x * sin_neg_a + y * cos_neg_a
 
         # Trunk pass
-        inputs = torch.cat([x_rot, y_rot], dim=1)
+        inputs = torch.cat([x_rot, y_rot, alpha_scaled], dim=1)
         m = self.phi(self.m_gate(inputs))
         n = self.phi(self.n_gate(inputs))
         h = self.phi(self.h_init(inputs))

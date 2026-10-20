@@ -59,7 +59,7 @@ def evaluate_models_and_compare(vtk_path, pinn_path, op_path, test_alpha_deg=0.0
 
     # 2. Evaluate Operator
     print("Evaluating Parametric Operator...")
-    operator = ViscousOperator(alpha_min_deg=-6.0, alpha_max_deg=6.0).to(device)
+    operator = ViscousOperator(alpha_min_deg=-9.0, alpha_max_deg=9.0).to(device)
     operator.load_state_dict(torch.load(op_path, map_location=device))
     operator.eval()
     t0 = time.perf_counter()
