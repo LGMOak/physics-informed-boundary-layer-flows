@@ -10,19 +10,10 @@ import shapely
 from naca_operator import (ViscousOperator, generate_naca_polygon, device,
                             generate_collocation_points, generate_outer_boundaries,
                             compute_loss)
+from regimes import regime, group_stats, ALL_ALPHAS, ALPHA_MIN, ALPHA_MAX
 
 REFERENCE_VELOCITY = 1.0
 REFERENCE_PRESSURE = 0.5 * REFERENCE_VELOCITY ** 2
-
-VTK_FILES = {
-    -9.0: "data/airfoil_alpha_-9.vtk",
-    -6.0: "data/airfoil_alpha_-6.vtk",
-    -3.0: "data/airfoil_alpha_-3.vtk",
-     0.0: "data/airfoil_alpha_0.vtk",
-     3.0: "data/airfoil_alpha_-3.vtk",
-     6.0: "data/airfoil_alpha_6.vtk",
-    9.0: "data/airfoil_alpha_9.vtk",
-}
 
 # ---------------------------------------------------------------------------
 # Rotation helpers
@@ -189,7 +180,7 @@ def build_vtk_dict(openfoam_dir):
     matched by this pattern.
     """
     import re as _re
-    pattern = _re.compile(rf"run_alpha_(-?\d+)\.vtk$")
+    pattern = _re.compile(rf"run_alpha_(-?\d+(?:\.\d+)?)\.vtk$")
     vtk_dict = {}
     for fname in os.listdir(openfoam_dir):
         match = pattern.match(fname)
@@ -201,38 +192,29 @@ def build_vtk_dict(openfoam_dir):
     return vtk_dict
 
 
-def evaluate_metrics_across_alphas(model_path, alpha_min_deg=-6.0, alpha_max_deg=6.0,
+def evaluate_metrics_across_alphas(model_path, alpha_min_deg=-9.0, alpha_max_deg=9.0,
                                    vtk_dict=None, m=0.0, p=0.0, t=0.12,
                                    resolution=250, x_range=(-2, 5.0), y_range=(-3, 3)):
     """
     Loops over every alpha in vtk_dict, computes RMSE/NRMSE per field
     against the OpenFOAM ground truth at that alpha, and buckets each alpha
     into one of three regimes relative to training:
-      - trained:       alpha was in VTK_FILES (wall-pressure supervised)
+      - supervised:    PDE + wall-pressure data (see regimes.py)
       - interpolation:  untrained, but inside [alpha_min_deg, alpha_max_deg]
       - extrapolation:  untrained, and outside the training alpha range
     These are genuinely different claims (interpolation quality vs.
     extrapolation quality), so they're reported separately rather than
     pooled into one "untrained" number.
     """
-    vtk_dict = vtk_dict or VTK_FILES
+    vtk_dict = vtk_dict or build_vtk_dict("results")
 
     model = ViscousOperator(alpha_min_deg=alpha_min_deg, alpha_max_deg=alpha_max_deg).to(device)
     model.load_state_dict(torch.load(model_path, map_location=device))
     model.eval()
 
-    trained_alphas = set(VTK_FILES.keys())
-
-    def regime(alpha_deg):
-        if alpha_deg in trained_alphas:
-            return "trained"
-        if alpha_min_deg <= alpha_deg <= alpha_max_deg:
-            return "interp"
-        return "extrap"
-
     all_metrics = {}
 
-    print(f"{'alpha':>7} | {'regime':>8} | {'u RMSE':>9} {'u NRMSE':>9} | "
+    print(f"{'alpha':>7} | {'regime':>10} | {'u RMSE':>9} {'u NRMSE':>9} | "
           f"{'v RMSE':>9} {'v NRMSE':>9} | {'p RMSE':>9} {'p NRMSE':>9}")
     print("-" * 94)
 
@@ -241,19 +223,11 @@ def evaluate_metrics_across_alphas(model_path, alpha_min_deg=-6.0, alpha_max_deg
                                            resolution=resolution, x_range=x_range, y_range=y_range)
         all_metrics[alpha_deg] = metrics
         (ru, nu), (rv, nv), (rp, np_) = metrics['u'], metrics['v'], metrics['p']
-        print(f"{alpha_deg:7.1f} | {regime(alpha_deg):>8} | {ru:9.5f} {nu:9.4f} | "
+        print(f"{alpha_deg:7.1f} | {regime(alpha_deg):>10} | {ru:9.5f} {nu:9.4f} | "
               f"{rv:9.5f} {nv:9.4f} | {rp:9.5f} {np_:9.4f}")
 
-    print("-" * 94)
-    for bucket in ("trained", "interp", "extrap"):
-        bucket_alphas = [a for a in all_metrics if regime(a) == bucket]
-        if not bucket_alphas:
-            continue
-        print(f"\n[{bucket}] {len(bucket_alphas)} alpha(s): {sorted(bucket_alphas)}")
-        for field in ('u', 'v', 'p'):
-            nrmses = [all_metrics[a][field][1] for a in bucket_alphas]
-            print(f"  {field} NRMSE: min={min(nrmses):.4f}  mean={np.mean(nrmses):.4f}  max={max(nrmses):.4f}")
-
+    flat = {a: {f: m[f][1] for f in "uvp"} for a, m in all_metrics.items()}
+    group_stats(flat, ["u", "v", "p"], "Field NRMSE by tier")
     return all_metrics
 
 
@@ -308,8 +282,7 @@ def evaluate_alpha_sweep(model_path, tag, m=0.0, p=0.0, t=0.12,
                 alpha_out, x_out, y_out,
                 alpha_bnd, x_bnd, y_bnd
             )
-            near_trained = min(abs(deg - ta) for ta in VTK_FILES.keys()) < 0.5
-            flag = "  <- trained AoA" if near_trained else ""
+            flag = "  <- supervised AoA" if regime(deg) == "supervised" else ""
             print(f"alpha = {deg:5.2f} deg | Loss: {val_loss.item():.6f} | PDE: {val_terms['PDE']:.5f}{flag}")
             total_val_loss += val_loss.item()
             val_losses_by_alpha.append((deg, val_loss.item()))
@@ -468,7 +441,7 @@ def compare_foam_and_operator(vtk_path, model_path, test_alpha_deg, tag,
         ax.set_xlabel('$x$', fontsize=12)
 
     os.makedirs(save_dir, exist_ok=True)
-    out_path = f'{save_dir}/operator_vs_foam_aoa_{tag}_a{int(test_alpha_deg)}.png'
+    out_path = f'{save_dir}/operator_vs_foam_aoa_{tag}_a{test_alpha_deg:g}.png'
     plt.tight_layout()
     plt.savefig(out_path, dpi=150, bbox_inches='tight')
     print(f"Saved {out_path}")
@@ -479,13 +452,13 @@ def compare_foam_and_operator(vtk_path, model_path, test_alpha_deg, tag,
 
 if __name__ == "__main__":
     TAG = "0012"
-    ALPHA_MIN, ALPHA_MAX = -6.0, 6.0
+    ALPHA_MIN, ALPHA_MAX = -9.0, 9.0   # must match the range the checkpoint was trained with
     MODEL_PATH = f"data/operator_minibatch_0012.pth"
 
     # 1. Metrics vs ground truth at EVERY alpha you have Re=200 OpenFOAM for
     #    (trained -6/0/6, interpolation -4/-2/2/4, extrapolation -10/-8/8/10).
     #    Point OPENFOAM_DIR at wherever your Re_200 alpha-sweep VTKs live.
-    OPENFOAM_DIR = "openFOAM/results"  # <-- update if different
+    OPENFOAM_DIR = "results"  # <-- update if different
     full_vtk_dict = build_vtk_dict(OPENFOAM_DIR)
     evaluate_metrics_across_alphas(MODEL_PATH, alpha_min_deg=ALPHA_MIN, alpha_max_deg=ALPHA_MAX,
                                    vtk_dict=full_vtk_dict)
@@ -501,9 +474,7 @@ if __name__ == "__main__":
                      m=0.0, p=0.0, t=0.12, alpha_min=ALPHA_MIN, alpha_max=ALPHA_MAX)
 
     # 4. Detailed OpenFOAM-vs-operator comparison with NRMSE annotated,
-    trained_alphas = [-6.0, 0.0, 6.0]
-
-    for alpha_deg in trained_alphas:
+    for alpha_deg in ALL_ALPHAS:
         # Pull the VOLUME vtk path from the dictionary generated in Step 1
         vtk_path = full_vtk_dict[alpha_deg]
 

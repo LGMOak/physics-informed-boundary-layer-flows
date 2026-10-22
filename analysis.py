@@ -1,7 +1,7 @@
 """
-1. Near-wall continuity violation, per alpha (trained / interpolated / extrapolated)
-2. Residual generalisation across alpha (PDE-grid alphas vs off-grid vs extrapolated)
-3. Integrated loads (Cd, Cd_press, Cd_visc, Cl, Cm) vs OpenFOAM at the trained alphas, plus Cp / Cf plots
+1. Near-wall continuity violation, per alpha (PDE + data / PDE only / unseen)
+2. Residual generalisation across alpha (PDE + data vs PDE only vs off the PDE grid)
+3. Integrated loads (Cd, Cd_press, Cd_visc, Cl, Cm) vs OpenFOAM at every alpha, grouped by tier, plus Cp / Cf plots
 4. Cost & inference
 """
 import os
@@ -13,6 +13,7 @@ import shapely
 import torch
 import matplotlib.pyplot as plt
 
+from regimes import regime, group_stats, ALL_ALPHAS, TIERS, LABEL, MARKER, ALPHA_MIN, ALPHA_MAX
 from naca_operator import (ViscousOperator, generate_naca_polygon, generate_collocation_points,
                            device)
 
@@ -22,24 +23,22 @@ M_, P_, T_ = 0.0, 0.0, 0.12
 X_RANGE, Y_RANGE = (-2.0, 5.0), (-3.0, 3.0)
 NEAR_WALL = 0.15
 XC = 0.25                                   # moment reference point (CofR in controlDict)
-ALPHA_MIN, ALPHA_MAX = -9.0, 9.0            # training range
 CHECKPOINT = "data/operator_minibatch_0012.pth"
 
-# Alphas for each analysis (degrees)
-EVAL_ALPHAS = [-9.0, -6.0, -3.0, 0.0, 3.0, 6.0, 9.0]
-GAP_GROUPS = {                                # alpha sets for the generalisation check
-    # naca_operator.py: PDE-loss grid has step 0.5 deg and EXCLUDES +-3 +- 0.75 deg (HELD_OUT)
-    "PDE-grid alphas":    [-6.0, -4.5, -2.0, 0.0, 2.0, 4.5, 6.0],   # on the training grid
-    "Between grid pts":   [-5.25, -1.25, 1.25, 5.25],               # off-grid but near other PDE angles
-    "Held-out (no PDE)":  [-3.0, 3.0],                              # inside the excluded window
+# Alphas for each analysis (degrees); tiers are defined in regimes.py
+EVAL_ALPHAS = ALL_ALPHAS
+GAP_GROUPS = {                                # residual check: on the 0.5 deg PDE grid vs off it
+    "PDE + data":       [-6.0, -3.0, 0.0, 3.0, 6.0],
+    "PDE only":         [-4.5, -1.5, 1.5, 4.5],
+    "Off PDE grid":     [-7.25, -5.25, -1.25, 1.25, 5.25, 7.25],
 }
 
-LOAD_ALPHAS = EVAL_ALPHAS                     # OpenFOAM reference now exists for all seven angles
+LOAD_ALPHAS = EVAL_ALPHAS
 
 # OpenFOAM reference data, produced by post_forces.py (wind axes, normalised by the true extrusion depth)
 RESULTS = "results"
 FORCES_CSV = f"{RESULTS}/force_coefficients_wind_axes.csv"   # Cd, Cd_press, Cd_visc, Cl, Cm per alpha
-SURFACE_CSV = lambda a: f"{RESULTS}/surface_alpha_{int(a)}.csv"   # x, y, Cp, Ctau_x, Ctau_y per airfoil face
+SURFACE_CSV = lambda a: f"{RESULTS}/surface_alpha_{a:g}.csv"   # x, y, Cp, Ctau_x, Ctau_y per airfoil face
 FIELD_VTK = {a: None for a in LOAD_ALPHAS}    # optional full-field VTKs (only used to count CFD cells)
 
 # True : report Cd/Cl in wind axes (drag along the freestream (cos a, sin a), lift perpendicular)
@@ -64,10 +63,6 @@ def load_model(path=CHECKPOINT):
     model.load_state_dict(torch.load(path, map_location=device))
     model.eval()
     return model
-
-def regime(a):
-    if a in (-6.0, 0.0, 6.0): return "trained"
-    return "extrap" if abs(a) > ALPHA_MAX else "interp"
 
 def derivatives(model, alpha_deg, x, y, second=True):
     xt, yt = to_tensor(x, True), to_tensor(y, True)
@@ -103,18 +98,17 @@ def physics_table(model, rng):
     _, _, poly = foil_ring()
     xn, yn = sample_near_body(poly, 40000, rng)
     print("\n1. NEAR-WALL PHYSICS VIOLATION (|div u|, median & 99th percentile)")
-    print(f"   {'alpha':>6} | {'regime':>8} | {'Median Div':>11} | {'99th Pct':>9}")
+    print(f"   {'alpha':>6} | {'regime':>10} | {'Median Div':>11} | {'99th Pct':>9}")
     for a in EVAL_ALPHAS:
         c = np.abs(continuity(model, a, xn, yn))
-        print(f"   {a:6.1f} | {regime(a):>8} | {np.median(c):11.5f} | {np.percentile(c, 99):9.4f}")
+        print(f"   {a:6.1f} | {regime(a):>10} | {np.median(c):11.5f} | {np.percentile(c, 99):9.4f}")
 
 
 # --- 2. Residual generalisation across alpha ---
 def residual_generalisation(model, n_per_alpha=30000):
     """
-    The training script sets no random seed, so the exact training points cannot be regenerated.
-    Instead: continuity residual on fresh points drawn from the training sampler, grouped by whether
-    alpha was seen in the PDE loss (21-point grid), lies between grid points, or is extrapolated.
+    Continuity residual on fresh points drawn from the training sampler, for alphas on the PDE grid
+    (step 0.5 deg over the full range, no held-out window) and off it.
     """
     _, _, poly = foil_ring()
     print("\n2. RESIDUAL GENERALISATION ACROSS ALPHA (fresh collocation points, |div u|)")
@@ -179,7 +173,10 @@ def cfd_loads(alpha_deg):
     r = rows[float(alpha_deg)]
     out = {k: float(r[k]) for k in ("Cd", "Cd_press", "Cd_visc", "Cl", "Cm")}
     out["Cd_p"], out["Cd_v"] = out["Cd_press"], out["Cd_visc"]
-    x, y, cp, tx, ty = np.loadtxt(SURFACE_CSV(alpha_deg), delimiter=",", skiprows=1).T
+    try:
+        x, y, cp, tx, ty = np.loadtxt(SURFACE_CSV(alpha_deg), delimiter=",", skiprows=1).T
+    except (FileNotFoundError, OSError):
+        return out                      # loads only; no surface Cp/Cf plot for this alpha
     keep = x < 0.998
     # wall shear is tangential, so |tau| signed by its x-component matches the operator's Cf convention
     out.update(x=x[keep], y=y[keep], Cp=cp[keep], Cf=(np.hypot(tx, ty) * np.sign(tx))[keep])
@@ -196,10 +193,10 @@ def plot_surface(a, cfd, r):
         ax[k].plot(r["xm"][~top], r[key][~top], lw=1.2, ls="--", label="Operator lower")
         ax[k].set_xlabel("x"); ax[k].set_ylabel(name); ax[k].legend()
     ax[0].invert_yaxis()
-    fig.suptitle(f"NACA 0012, alpha={a:+.0f} deg ({regime(a)}): surface Cp and Cf"); fig.tight_layout()
-    fig.savefig(f"figures/loads_operator_a{int(a)}.png", dpi=200); plt.close(fig)
+    fig.suptitle(f"NACA 0012, alpha={a:+.1f} deg ({regime(a)}): surface Cp and Cf"); fig.tight_layout()
+    fig.savefig(f"figures/loads_operator_a{a:g}.png", dpi=200); plt.close(fig)
 
-def plot_sweep(model, rows, a_lim=ALPHA_MAX, n=61):
+def plot_sweep(model, rows, a_lim=ALPHA_MAX, n=121):
     """Operator load curves over the training range vs the OpenFOAM reference angles."""
     al = np.linspace(-a_lim, a_lim, n)
     op = [operator_loads(model, a) for a in al]
@@ -207,7 +204,7 @@ def plot_sweep(model, rows, a_lim=ALPHA_MAX, n=61):
     C = {k: np.array([o[k] for o in op]) for k in keys}
     fa = np.array([r[0] for r in rows])
     F = {k: np.array([r[1][k] for r in rows]) for k in keys}
-    mk = {"trained": "o", "interp": "s", "extrap": "^"}
+    mk = MARKER
 
     fig, ax = plt.subplots(1, 2, figsize=(11, 4.5))
     panels = [(ax[0], ["Cl"], "Cl"),
@@ -221,7 +218,7 @@ def plot_sweep(model, rows, a_lim=ALPHA_MAX, n=61):
                 if sel.any():
                     # filled markers for the headline quantity, hollow for the components
                     axx.plot(fa[sel], F[k][sel], m, color="k", mfc="k" if i == 0 else "none",
-                             ms=6, label=f"OpenFOAM ({reg})" if i == 0 else None)
+                             ms=6, label=f"OpenFOAM ({LABEL[reg]})" if i == 0 else None)
         axx.axvspan(ALPHA_MIN, ALPHA_MAX, color="0.93", zorder=0)
         axx.set_xlabel("alpha (deg)")
         axx.set_ylabel(ylabel)
@@ -238,38 +235,120 @@ def plot_sweep(model, rows, a_lim=ALPHA_MAX, n=61):
 
 def aero_report(model):
     print(f"\n3. AERODYNAMIC LOADS ({'wind' if WIND_AXES else 'body'} axes), operator minus OpenFOAM")
-    print(f"   {'':<18}{'regime':>8}{'Cd':>9}{'Cd_press':>10}{'Cd_visc':>9}{'Cl':>9}{'Cm':>10}")
+    print(f"   {'':<18}{'regime':>10}{'Cd':>9}{'Cd_press':>10}{'Cd_visc':>9}{'Cl':>9}{'Cm':>10}")
     os.makedirs("figures", exist_ok=True)
     rows = []
     for a in LOAD_ALPHAS:
         try:
             cfd = cfd_loads(a)
         except (FileNotFoundError, KeyError) as e:
-            print(f"   alpha={a:+.0f}: reference data missing ({e}), skipping"); continue
+            print(f"   alpha={a:+.1f}: reference data missing ({e}), skipping"); continue
         r = operator_loads(model, a)
         f = lambda d: (d["Cd"], d["Cd_p"], d["Cd_v"], d["Cl"], d["Cm"])
-        print(f"   {'OpenFOAM a=%+.0f' % a:<18}{regime(a):>8}{cfd['Cd']:9.4f}{cfd['Cd_p']:10.4f}{cfd['Cd_v']:9.4f}{cfd['Cl']:9.4f}{cfd['Cm']:10.5f}")
-        print(f"   {'Operator a=%+.0f' % a:<18}{'':>8}{r['Cd']:9.4f}{r['Cd_p']:10.4f}{r['Cd_v']:9.4f}{r['Cl']:9.4f}{r['Cm']:10.5f}")
+        print(f"   {'OpenFOAM a=%+.1f' % a:<18}{regime(a):>10}{cfd['Cd']:9.4f}{cfd['Cd_p']:10.4f}{cfd['Cd_v']:9.4f}{cfd['Cl']:9.4f}{cfd['Cm']:10.5f}")
+        print(f"   {'Operator a=%+.1f' % a:<18}{'':>10}{r['Cd']:9.4f}{r['Cd_p']:10.4f}{r['Cd_v']:9.4f}{r['Cl']:9.4f}{r['Cm']:10.5f}")
         e = np.array(f(r)) - np.array(f(cfd))
-        print(f"   {'  difference':<18}{'':>8}{e[0]:+9.4f}{e[1]:+10.4f}{e[2]:+9.4f}{e[3]:+9.4f}{e[4]:+10.5f}")
+        print(f"   {'  difference':<18}{'':>10}{e[0]:+9.4f}{e[1]:+10.4f}{e[2]:+9.4f}{e[3]:+9.4f}{e[4]:+10.5f}")
         rows.append((a, cfd, r))
-        plot_surface(a, cfd, r)
+        if "x" in cfd:
+            plot_surface(a, cfd, r)
     if not rows:
         return
     print("\n   Mean |operator - OpenFOAM| by regime (Cd, Cl, Cm absolute; Cd_visc as % of OpenFOAM)")
     print(f"   {'regime':<10}{'n':>3}{'|dCd|':>9}{'|dCl|':>9}{'|dCm|':>10}{'dCd_visc %':>12}")
-    for reg in ("trained", "interp", "extrap"):
+    for reg in TIERS:
         sel = [(c, r) for a, c, r in rows if regime(a) == reg]
         if not sel: continue
         d = lambda k: np.mean([abs(r[k] - c[k]) for c, r in sel])
         pv_ = np.mean([100 * abs(r["Cd_v"] - c["Cd_v"]) / c["Cd_v"] for c, r in sel])
-        print(f"   {reg:<10}{len(sel):3d}{d('Cd'):9.4f}{d('Cl'):9.4f}{d('Cm'):10.5f}{pv_:12.1f}")
+        print(f"   {LABEL[reg]:<10}{len(sel):3d}{d('Cd'):9.4f}{d('Cl'):9.4f}{d('Cm'):10.5f}{pv_:12.1f}")
     with open("figures/loads_comparison.csv", "w", newline="") as fh:
         w = csv.writer(fh); w.writerow(["alpha", "regime", "source", "Cd", "Cd_press", "Cd_visc", "Cl", "Cm"])
         for a, c, r in rows:
             for src, d in (("openfoam", c), ("operator", r)):
                 w.writerow([a, regime(a), src, d["Cd"], d["Cd_p"], d["Cd_v"], d["Cl"], d["Cm"]])
     plot_sweep(model, rows)
+
+
+# --- 5. Field error vs alpha, computed from the OpenFOAM VTKs (nothing hard-coded) ---
+FIELDS = ("u", "v", "p")
+REGIONS = ("global", "wall band", "near wake", "far field")
+_key = lambda f, reg: f"{f}_{reg.replace(' ', '_')}"
+
+
+def _region_masks(X, Y, poly, valid):
+    d = shapely.distance(poly, shapely.points(X.ravel(), Y.ravel())).reshape(X.shape)
+    wall = (d < NEAR_WALL) & valid
+    wake = (X >= 1.0) & (np.abs(Y) < 0.5) & valid & ~wall
+    far = valid & ~wall & ~wake
+    return {"global": valid, "wall band": wall, "near wake": wake, "far field": far}
+
+
+def error_vs_alpha(model, alphas=ALL_ALPHAS, resolution=250, csv_path="figures/error_vs_alpha.csv"):
+    """Field NRMSE (RMSE / range of the CFD field) per alpha, globally and by region, vs OpenFOAM.
+    Needs results/run_alpha_<a>.vtk for each alpha. Writes a CSV so figures can be redrawn without the model."""
+    from vis import compute_field_metrics          # reuses the exact grid/interpolation used for the thesis tables
+    rows = []
+    for a in alphas:
+        vtk = f"{RESULTS}/run_alpha_{a:g}.vtk"
+        if not os.path.exists(vtk):
+            print(f"   alpha={a:+.2f}: {vtk} missing, skipping"); continue
+        _, g = compute_field_metrics(model, a, vtk, m=M_, p=P_, t=T_, resolution=resolution,
+                                     x_range=X_RANGE, y_range=Y_RANGE)
+        row = {"alpha": a, "regime": regime(a)}
+        for f in FIELDS:
+            truth, pred = g[f"{f.upper()}_foam"], g[f"{f.upper()}_pred"]
+            ok = np.isfinite(truth) & np.isfinite(pred)
+            rng = np.nanmax(truth[ok]) - np.nanmin(truth[ok])
+            for reg, mask in _region_masks(g["X"], g["Y"], g["poly"], ok).items():
+                row[_key(f, reg)] = float(np.sqrt(np.mean((pred[mask] - truth[mask]) ** 2)) / rng)
+            row[f"{f}_range"] = float(rng)
+        rows.append(row)
+    if not rows:
+        return rows
+
+    group_stats({r["alpha"]: {f: r[_key(f, "global")] for f in FIELDS} for r in rows}, list(FIELDS),
+                "Global field NRMSE by tier")
+    print("\n   Pressure NRMSE by region (normalised by the CFD pressure range at that alpha)")
+    print(f"   {'alpha':>6} {'regime':>10} " + " ".join(f"{r:>10}" for r in REGIONS) + f" {'p range':>8}")
+    for r in rows:
+        print(f"   {r['alpha']:6.2f} {r['regime']:>10} " + " ".join(f"{r[_key('p', g_)]:10.4f}" for g_ in REGIONS)
+              + f" {r['p_range']:8.3f}")
+    os.makedirs(os.path.dirname(csv_path) or ".", exist_ok=True)
+    with open(csv_path, "w", newline="") as fh:
+        w = csv.DictWriter(fh, fieldnames=list(rows[0])); w.writeheader(); w.writerows(rows)
+    return rows
+
+
+def rows_from_csv(path="figures/error_vs_alpha.csv"):
+    with open(path) as fh:
+        return [{k: (v if k == "regime" else float(v)) for k, v in r.items()} for r in csv.DictReader(fh)]
+
+
+def plot_error_vs_alpha(rows, path="figures/error_vs_alpha.png", regions=False):
+    """regions=False: global NRMSE with tier markers. regions=True: wall band / near wake / far field lines."""
+    al = [r["alpha"] for r in rows]
+    fig, ax = plt.subplots(1, len(FIELDS), figsize=(11, 3.6), sharex=True)
+    regs = REGIONS[1:] if regions else ("global",)
+    ymax = 100 * max(r[_key(f, reg)] for r in rows for f in FIELDS for reg in regs)
+    for k, f in enumerate(FIELDS):
+        if regions:
+            for i, reg in enumerate(REGIONS[1:]):
+                ax[k].plot(al, [100 * r[_key(f, reg)] for r in rows], "o-", ms=3.5, lw=1, color=f"C{i}", label=reg)
+        else:
+            ax[k].plot(al, [100 * r[_key(f, "global")] for r in rows], color="0.7", lw=1, zorder=1)
+            for tier in TIERS:
+                s = [r for r in rows if r["regime"] == tier]
+                if s:
+                    ax[k].scatter([r["alpha"] for r in s], [100 * r[_key(f, "global")] for r in s], marker=MARKER[tier],
+                                  s=36, zorder=2, facecolors="k" if tier == "supervised" else "none",
+                                  edgecolors="k", label=LABEL[tier])
+        ax[k].set_xlabel(r"$\alpha$ (deg)"); ax[k].set_title(f"{f} NRMSE (%)"); ax[k].grid(alpha=0.3)
+        ax[k].set_ylim(0, 1.08 * ymax)
+    ax[0].legend(fontsize=8)
+    fig.tight_layout()
+    os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
+    fig.savefig(path, dpi=200); plt.close(fig)
 
 
 # --- 4. Cost & inference ---
@@ -291,7 +370,7 @@ def cost(model, n_side=500, repeats=10):
         return np.median(ts)
 
     t_single = timed(alpha_like(x, 0.0), x, y)
-    # 21 alphas at once: 5.25M evaluations
+    # 5 alphas at once: 1.25M evaluations
     xs, ys = x.repeat(5, 1), y.repeat(5, 1)
     al = torch.deg2rad(torch.linspace(ALPHA_MIN, ALPHA_MAX, 5, device=device)).repeat_interleave(len(x)).view(-1, 1)
     t_sweep = timed(al, xs, ys)
@@ -308,12 +387,16 @@ if __name__ == "__main__":
     physics_table(model, rng)
     residual_generalisation(model)
     aero_report(model)
+    rows = error_vs_alpha(model)
+    if rows:
+        plot_error_vs_alpha(rows)
+        plot_error_vs_alpha(rows, "figures/error_vs_alpha_regions.png", regions=True)
 
-    params, cells, t1, t21 = cost(model)
-    print("\n4. COST & INFERENCE")
-    print(f"   Operator parameters : {params:,}")
-    if cells:
-        tot = sum(cells.values()) * 3
-        print(f"   CFD grid values     : {tot:,} across {len(cells)} meshes (3 fields each)")
-    print(f"   Inference, 1 alpha  : {t1:.1f} ms (250k points, median of 10)")
-    print(f"   Inference, 21 alphas: {t21:.1f} ms (5.25M points, median of 10)")
+    # params, cells, t1, t21 = cost(model)
+    # print("\n4. COST & INFERENCE")
+    # print(f"   Operator parameters : {params:,}")
+    # if cells:
+    #     tot = sum(cells.values()) * 3
+    #     print(f"   CFD grid values     : {tot:,} across {len(cells)} meshes (3 fields each)")
+    # print(f"   Inference, 1 alpha  : {t1:.1f} ms (250k points, median of 10)")
+    # print(f"   Inference, 5 alphas : {t21:.1f} ms (1.25M points, median of 10)")
