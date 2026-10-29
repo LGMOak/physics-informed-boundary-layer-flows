@@ -15,7 +15,7 @@ import matplotlib.pyplot as plt
 
 from regimes import regime, group_stats, ALL_ALPHAS, TIERS, LABEL, MARKER, ALPHA_MIN, ALPHA_MAX
 from naca_operator import (ViscousOperator, generate_naca_polygon, generate_collocation_points,
-                           device)
+                           generate_outer_boundaries, device)
 
 RE = 200.0
 NU = 1.0 / RE
@@ -351,6 +351,133 @@ def plot_error_vs_alpha(rows, path="figures/error_vs_alpha.png", regions=False):
     fig.savefig(path, dpi=200); plt.close(fig)
 
 
+# --- 6. PDE and boundary-condition violation (soft constraints), per alpha ---
+def residuals(model, alpha_deg, x, y, batch=10000):
+    """Continuity and x/y-momentum residuals, same definitions as compute_pde_residuals in the training loss."""
+    x, y = as_np(x), as_np(y)
+    parts = []
+    for i in range(0, len(x), batch):
+        g = derivatives(model, alpha_deg, x[i:i + batch], y[i:i + batch], second=True)
+        u, v = g["u"], g["v"]
+        cont = g["ux"] + g["vy"]
+        mx = u * g["ux"] + v * g["uy"] + g["px"] - NU * (g["uxx"] + g["uyy"])
+        my = u * g["vx"] + v * g["vy"] + g["py"] - NU * (g["vxx"] + g["vyy"])
+        parts.append([as_np(a) for a in (cont, mx, my)])
+    return [np.concatenate(c) for c in zip(*parts)]
+
+
+def bc_violation(model, alpha_deg, n_outer=6000):
+    """RMS (and max for the wall) violation of each soft BC, on points that were not used in training
+    (training used an 8000-point foil ring and a fixed outer-boundary sample). Velocities in units of U_inf = 1."""
+    a = float(np.deg2rad(alpha_deg))
+    xb, yb, _ = foil_ring()
+    xw, yw = ring_geometry(xb, yb)[:2]                       # 600-point ring midpoints, includes the blunt TE face
+    x_in, y_in, x_c, y_c, x_f, y_f, x_o, y_o = (as_np(t) for t in generate_outer_boundaries(n_outer))
+
+    def vel(x, y):
+        with torch.no_grad():
+            xt, yt = to_tensor(x), to_tensor(y)
+            u, v, _ = model(alpha_like(xt, alpha_deg), xt, yt)
+        return as_np(u), as_np(v)
+
+    rms = lambda e: float(np.sqrt(np.mean(e ** 2)))
+    u, v = vel(xw, yw)
+    slip = np.hypot(u, v)
+    u, v = vel(x_in, y_in)
+    inlet = np.hypot(u - np.cos(a), v - np.sin(a))
+    u, v = vel(np.r_[x_c, x_f], np.r_[y_c, y_f])
+    side = np.hypot(u - np.cos(a), v - np.sin(a))
+    g = derivatives(model, alpha_deg, x_o, y_o, second=False)
+    return dict(wall_rms=rms(slip), wall_max=float(slip.max()), inlet_rms=rms(inlet), side_rms=rms(side),
+                out_p=rms(as_np(g["p"])), out_ux=rms(as_np(g["ux"])), out_vx=rms(as_np(g["vx"])))
+
+
+def physics_violation(model, alphas=EVAL_ALPHAS, n_pts=40000, seed=42, csv_path="figures/physics_violation.csv"):
+    """Per-alpha table: near-wall |div u| and momentum residual (median, 99th pct) plus soft-BC violations.
+    seed=42 draws the same near-body points as physics_table(), so the continuity numbers match it."""
+    rng = np.random.default_rng(seed)
+    np.random.seed(seed)
+    _, _, poly = foil_ring()
+    xn, yn = sample_near_body(poly, n_pts, rng)
+    rows = []
+    print("\n6. PDE AND BOUNDARY-CONDITION VIOLATION (near-wall band; velocities in units of U_inf)")
+    print(f"   {'alpha':>6} {'regime':>10} | {'div med':>8} {'div p99':>8} | {'mom med':>8} {'mom p99':>8} | "
+          f"{'wall rms':>8} {'wall max':>8} | {'inlet':>8} {'top/bot':>8} | {'out p':>8} {'out ux':>8} {'out vx':>8}")
+    for a in alphas:
+        c, mx, my = residuals(model, a, xn, yn)
+        div, mom = np.abs(c), np.hypot(mx, my)
+        r = dict(alpha=a, regime=regime(a), div_med=np.median(div), div_p99=np.percentile(div, 99),
+                 mom_med=np.median(mom), mom_p99=np.percentile(mom, 99), **bc_violation(model, a))
+        rows.append({k: (v if k == "regime" else float(v)) for k, v in r.items()})
+        print(f"   {a:6.2f} {r['regime']:>10} | {r['div_med']:8.4f} {r['div_p99']:8.4f} | {r['mom_med']:8.4f} {r['mom_p99']:8.4f} | "
+              f"{r['wall_rms']:8.4f} {r['wall_max']:8.4f} | {r['inlet_rms']:8.4f} {r['side_rms']:8.4f} | "
+              f"{r['out_p']:8.4f} {r['out_ux']:8.4f} {r['out_vx']:8.4f}")
+    os.makedirs(os.path.dirname(csv_path) or ".", exist_ok=True)
+    with open(csv_path, "w", newline="") as fh:
+        w = csv.DictWriter(fh, fieldnames=list(rows[0])); w.writeheader(); w.writerows(rows)
+    return rows
+
+
+VIOLATION_PANELS = [
+    (r"Near-wall continuity $|\nabla\cdot\mathbf{u}|$", [("div_med", "median", "C0"), ("div_p99", "99th pct", "C1")]),
+    (r"Near-wall momentum residual $|\mathbf{r}|$", [("mom_med", "median", "C0"), ("mom_p99", "99th pct", "C1")]),
+    (r"No-slip on foil, $|\mathbf{u}|_{wall}$", [("wall_rms", "RMS", "C0"), ("wall_max", "max", "C1")]),
+    (r"Freestream error $|\mathbf{u}-\mathbf{U}_\infty|$", [("inlet_rms", "inlet RMS", "C0"), ("side_rms", "top/bottom RMS", "C1")]),
+    ("Outlet (RMS)", [("out_p", r"$p$", "C0"), ("out_ux", r"$\partial_x u$", "C1"), ("out_vx", r"$\partial_x v$", "C2")]),
+]
+
+
+def plot_physics_violation(rows, path="figures/physics_violation.png"):
+    """One panel per constraint, log scale, tier markers as in plot_error_vs_alpha."""
+    from matplotlib.lines import Line2D
+    fig, axes = plt.subplots(2, 3, figsize=(12, 6.4))
+    ax = axes.ravel()
+    al = [r["alpha"] for r in rows]
+    for k, (title, series) in enumerate(VIOLATION_PANELS):
+        for key, label, col in series:
+            ax[k].plot(al, [r[key] for r in rows], color=col, lw=0.8, alpha=0.5, zorder=1, label=label)
+            for tier in TIERS:
+                s = [r for r in rows if r["regime"] == tier]
+                if s:
+                    ax[k].scatter([r["alpha"] for r in s], [r[key] for r in s], marker=MARKER[tier], s=30, zorder=2,
+                                  facecolors=col if tier == "supervised" else "none", edgecolors=col)
+        ax[k].set_yscale("log"); ax[k].set_title(title, fontsize=10); ax[k].grid(alpha=0.3, which="both")
+        ax[k].legend(fontsize=7, loc="best")
+        ax[k].set_xlabel(r"$\alpha$ (deg)")
+    ax[5].axis("off")
+    ax[5].legend(handles=[Line2D([], [], marker=MARKER[t], color="k", ls="", mfc="k" if t == "supervised" else "none",
+                                 label=LABEL[t]) for t in TIERS], loc="center", fontsize=9, title="training at this angle")
+    fig.suptitle(r"Soft-constraint violation vs $\alpha$ (velocities in units of $U_\infty$)", fontsize=12)
+    fig.tight_layout()
+    os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
+    fig.savefig(path, dpi=200); plt.close(fig)
+
+
+def plot_residual_maps(model, alphas=(0.0, 5.25, 9.0), resolution=250, path="figures/residual_maps.png"):
+    """Spatial |div u| (top) and momentum residual (bottom) in the model frame (foil at 0 deg, freestream at alpha),
+    i.e. the frame and domain in which the PDE is actually enforced. Log colour scale."""
+    from matplotlib.colors import LogNorm
+    _, _, poly = foil_ring()
+    X, Y = np.meshgrid(np.linspace(*X_RANGE, resolution), np.linspace(*Y_RANGE, resolution))
+    inside = shapely.contains(poly, shapely.points(X.ravel(), Y.ravel())).reshape(X.shape)
+    px, py = poly.exterior.xy
+    fig, axes = plt.subplots(2, len(alphas), figsize=(4.3 * len(alphas) + 1.0, 7.0), sharex=True, sharey=True, squeeze=False)
+    norm = LogNorm(vmin=1e-4, vmax=1.0)
+    for j, a in enumerate(alphas):
+        c, mx, my = residuals(model, a, X.ravel(), Y.ravel())
+        for i, f in enumerate((np.abs(c), np.hypot(mx, my))):
+            f = np.ma.masked_where(inside.ravel() | ~np.isfinite(f), np.maximum(f, 1e-12)).reshape(X.shape)
+            im = axes[i, j].pcolormesh(X, Y, f, norm=norm, cmap="inferno", shading="auto", rasterized=True)
+            axes[i, j].fill(px, py, color="white", ec="k", lw=0.6)
+            axes[i, j].set_aspect("equal")
+            if i == 0: axes[i, j].set_title(rf"$\alpha={a:g}^\circ$ ({LABEL[regime(a)]})", fontsize=11)
+            if i == 1: axes[i, j].set_xlabel("$x$")
+            if j == 0: axes[i, j].set_ylabel(["$|\\nabla\\cdot\\mathbf{u}|$\n$y$", "$|\\mathbf{r}_{mom}|$\n$y$"][i])
+    fig.colorbar(im, ax=axes, shrink=0.8, label="residual magnitude (log scale)")
+    os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
+    fig.savefig(path, dpi=200, bbox_inches="tight"); plt.close(fig)
+
+
 # --- 4. Cost & inference ---
 def cost(model, n_side=500, repeats=10):
     params = sum(p.numel() for p in model.parameters())
@@ -387,6 +514,9 @@ if __name__ == "__main__":
     physics_table(model, rng)
     residual_generalisation(model)
     aero_report(model)
+    pv_rows = physics_violation(model)
+    plot_physics_violation(pv_rows)
+    plot_residual_maps(model)
     rows = error_vs_alpha(model)
     if rows:
         plot_error_vs_alpha(rows)
