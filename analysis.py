@@ -478,6 +478,34 @@ def plot_residual_maps(model, alphas=(0.0, 5.25, 9.0), resolution=250, path="fig
     fig.savefig(path, dpi=200, bbox_inches="tight"); plt.close(fig)
 
 
+def plot_error_composite(model, alphas=(0.0, 4.5, 6.75, 9.0), resolution=250, path="figures/error_composite.png"):
+    """|operator - OpenFOAM| for u, v, p at several alphas with ONE colour scale per field, so growth with |alpha|
+    is visible (the per-angle figures each autoscale). Default rows: supervised, residual-only, unseen, edge of range."""
+    from vis import compute_field_metrics
+    errs = {}
+    for a in alphas:
+        _, g = compute_field_metrics(model, a, f"{RESULTS}/run_alpha_{a:g}.vtk", m=M_, p=P_, t=T_,
+                                     resolution=resolution, x_range=X_RANGE, y_range=Y_RANGE)
+        errs[a] = [np.abs(g[f"{f.upper()}_pred"] - g[f"{f.upper()}_foam"]) for f in FIELDS]
+        X, Y, poly = g["X"], g["Y"], g["poly"]
+    vmax = [max(np.nanpercentile(errs[a][k], 99) for a in alphas) for k in range(3)]
+    fig, axes = plt.subplots(len(alphas), 3, figsize=(12, 2.9 * len(alphas)), sharex=True, sharey=True, squeeze=False)
+    px, py = poly.exterior.xy
+    for i, a in enumerate(alphas):
+        for k, f in enumerate(FIELDS):
+            ax = axes[i, k]
+            im = ax.pcolormesh(X, Y, errs[a][k], vmin=0, vmax=vmax[k], cmap="inferno", shading="auto", rasterized=True)
+            ax.fill(px, py, color="white", ec="k", lw=0.6); ax.set_aspect("equal")
+            if i == 0: ax.set_title(f"$|\\Delta {f}|$", fontsize=11)
+            if k == 0: ax.set_ylabel(rf"$\alpha={a:g}^\circ$ ({LABEL[regime(a)]})" + "\n$y$")
+            if i == len(alphas) - 1: ax.set_xlabel("$x$")
+        # (colourbars added below, one per column)
+    for k in range(3):
+        fig.colorbar(axes[-1, k].collections[0], ax=axes[:, k], shrink=0.6, pad=0.02, extend="max")
+    os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
+    fig.savefig(path, dpi=200, bbox_inches="tight"); plt.close(fig)
+
+
 # --- 4. Cost & inference ---
 def cost(model, n_side=500, repeats=10):
     params = sum(p.numel() for p in model.parameters())
@@ -517,16 +545,17 @@ if __name__ == "__main__":
     pv_rows = physics_violation(model)
     plot_physics_violation(pv_rows)
     plot_residual_maps(model)
+    plot_error_composite(model)
     rows = error_vs_alpha(model)
     if rows:
         plot_error_vs_alpha(rows)
         plot_error_vs_alpha(rows, "figures/error_vs_alpha_regions.png", regions=True)
 
-    # params, cells, t1, t21 = cost(model)
-    # print("\n4. COST & INFERENCE")
-    # print(f"   Operator parameters : {params:,}")
-    # if cells:
-    #     tot = sum(cells.values()) * 3
-    #     print(f"   CFD grid values     : {tot:,} across {len(cells)} meshes (3 fields each)")
-    # print(f"   Inference, 1 alpha  : {t1:.1f} ms (250k points, median of 10)")
-    # print(f"   Inference, 5 alphas : {t21:.1f} ms (1.25M points, median of 10)")
+    params, cells, t1, t21 = cost(model)
+    print("\n4. COST & INFERENCE")
+    print(f"   Operator parameters : {params:,}")
+    if cells:
+        tot = sum(cells.values()) * 3
+        print(f"   CFD grid values     : {tot:,} across {len(cells)} meshes (3 fields each)")
+    print(f"   Inference, 1 alpha  : {t1:.1f} ms (250k points, median of 10)")
+    print(f"   Inference, 5 alphas : {t21:.1f} ms (1.25M points, median of 10)")
