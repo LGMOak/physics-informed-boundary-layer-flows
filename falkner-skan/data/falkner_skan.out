@@ -1,0 +1,24 @@
+Training on device: cuda
+Epoch     0 | PDE Loss: 0.000035 | Wall Loss: 0.961030 | Shear Bias: -0.0012 | Mean Lambda: 1.00
+Epoch   500 | PDE Loss: 0.010553 | Wall Loss: 0.000020 | Shear Bias: -0.0426 | Mean Lambda: 1.00
+Epoch  1000 | PDE Loss: 0.002981 | Wall Loss: 0.000029 | Shear Bias: -0.0251 | Mean Lambda: 2.01
+Epoch  1500 | PDE Loss: 0.001723 | Wall Loss: 0.000043 | Shear Bias: -0.0230 | Mean Lambda: 2.54
+Epoch  2000 | PDE Loss: 0.001308 | Wall Loss: 0.000055 | Shear Bias: -0.0222 | Mean Lambda: 2.93
+Epoch  2500 | PDE Loss: 0.001073 | Wall Loss: 0.000055 | Shear Bias: -0.0218 | Mean Lambda: 3.25
+Epoch  3000 | PDE Loss: 0.000838 | Wall Loss: 0.000058 | Shear Bias: -0.0213 | Mean Lambda: 3.53
+Epoch  3500 | PDE Loss: 0.000535 | Wall Loss: 0.000084 | Shear Bias: -0.0208 | Mean Lambda: 3.79
+Epoch  4000 | PDE Loss: 0.000656 | Wall Loss: 0.000057 | Shear Bias: -0.0209 | Mean Lambda: 4.03
+Epoch  4500 | PDE Loss: 0.000578 | Wall Loss: 0.000057 | Shear Bias: -0.0207 | Mean Lambda: 4.27
+Epoch  5000 | PDE Loss: 0.000509 | Wall Loss: 0.000057 | Shear Bias: -0.0206 | Mean Lambda: 4.50
+Epoch  5500 | PDE Loss: 0.000461 | Wall Loss: 0.000050 | Shear Bias: -0.0204 | Mean Lambda: 4.73
+Epoch  6000 | PDE Loss: 0.000309 | Wall Loss: 0.000065 | Shear Bias: -0.0202 | Mean Lambda: 4.94
+Epoch  6500 | PDE Loss: 0.000355 | Wall Loss: 0.000057 | Shear Bias: -0.0203 | Mean Lambda: 5.14
+Epoch  7000 | PDE Loss: 0.000319 | Wall Loss: 0.000058 | Shear Bias: -0.0202 | Mean Lambda: 5.33
+Epoch  7500 | PDE Loss: 0.000289 | Wall Loss: 0.000059 | Shear Bias: -0.0201 | Mean Lambda: 5.52
+Epoch  8000 | PDE Loss: 0.000270 | Wall Loss: 0.000061 | Shear Bias: -0.0201 | Mean Lambda: 5.70
+Epoch  8500 | PDE Loss: 0.000245 | Wall Loss: 0.000062 | Shear Bias: -0.0201 | Mean Lambda: 5.87
+Epoch  9000 | PDE Loss: 0.000250 | Wall Loss: 0.000061 | Shear Bias: -0.0201 | Mean Lambda: 6.04
+Epoch  9500 | PDE Loss: 0.000216 | Wall Loss: 0.000064 | Shear Bias: -0.0200 | Mean Lambda: 6.21
+Epoch 10000 | PDE Loss: 0.000203 | Wall Loss: 0.000064 | Shear Bias: -0.0200 | Mean Lambda: 6.38
+Model saved to data/fs_deeponet.pth
+
