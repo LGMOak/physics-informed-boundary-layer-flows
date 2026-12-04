@@ -1,0 +1,10 @@
+scheme,model,RMSE,z,RMSE_LE,RMSE_aft
+leave-one-alpha-out,XFOIL (raw),0.391,4.178,0.427,0.327
+leave-one-alpha-out,XFOIL calibrated,0.366,4.025,0.393,0.314
+leave-one-alpha-out,Calibrated + GP discrepancy,0.359,4.126,0.356,0.334
+leave-one-tap-out,XFOIL (raw),0.391,4.178,0.427,0.327
+leave-one-tap-out,XFOIL calibrated,0.379,4.217,0.414,0.318
+leave-one-tap-out,Calibrated + GP discrepancy,0.363,4.104,0.372,0.317
+leave-one-rpm-out,XFOIL (raw),0.391,4.178,0.427,0.327
+leave-one-rpm-out,XFOIL calibrated,0.365,4.001,0.392,0.313
+leave-one-rpm-out,Calibrated + GP discrepancy,0.257,2.76,0.264,0.242
