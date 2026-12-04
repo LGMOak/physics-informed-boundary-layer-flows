@@ -1,0 +1,4 @@
+Model,HeldOut_1000RPM_Tap_RMSE,FullChord_XFOIL_RMSE,TE_Kutta_Gap
+XFOIL-only DeepONet,0.243,0.037,0.028
+Tap-only DeepONet,0.216,0.262,0.729
+Hybrid DeepONet,0.158,0.183,0.21

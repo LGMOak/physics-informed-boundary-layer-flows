@@ -1,0 +1,5 @@
+Source,Median_Cp_sigma
+Manometer reading,0.045
+Turntable angle (0.5 deg),0.037
+Across-RPM repeatability,0.134
+Total uncertainty (quadrature),0.15

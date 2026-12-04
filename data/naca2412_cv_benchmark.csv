@@ -1,0 +1,11 @@
+CV_Scheme,Model,Tap_RMSE,FullChord_XFOIL_RMSE,TE_Kutta_Gap
+"Leave-One-RPM-Out (800, 1000)",XFOIL (Raw),0.228,0.0,0.0
+"Leave-One-RPM-Out (800, 1000)",XFOIL (Calibrated),0.222,0.057,
+"Leave-One-RPM-Out (800, 1000)",Data-Only DeepONet,0.208,0.223,0.401
+"Leave-One-RPM-Out (800, 1000)",Hybrid DeepONet,0.149,0.161,0.091
+"Leave-One-RPM-Out (800, 1000)",GP Baseline,0.198,0.193,
+"Leave-One-Alpha-Out (-3, 0, +3)",XFOIL (Raw),0.286,0.0,0.0
+"Leave-One-Alpha-Out (-3, 0, +3)",XFOIL (Calibrated),0.272,0.056,
+"Leave-One-Alpha-Out (-3, 0, +3)",Data-Only DeepONet,0.175,0.246,0.383
+"Leave-One-Alpha-Out (-3, 0, +3)",Hybrid DeepONet,0.364,0.206,0.052
+"Leave-One-Alpha-Out (-3, 0, +3)",GP Baseline,0.225,0.23,
